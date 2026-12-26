@@ -5,6 +5,7 @@ const { _electron } = require('playwright'), path = require('path'), out = proce
   const app = await _electron.launch(exe ? { executablePath: exe, args: flags } : { executablePath: require(path.resolve(__dirname, '../node_modules/electron')), args: [path.resolve(__dirname, '..'), ...flags] })
   const p = await app.firstWindow(), errs = []; p.on('pageerror', e => errs.push(e.message))
   await p.waitForSelector('#go'); await p.waitForTimeout(1500); await p.screenshot({ path: path.join(out, 'e-menu.png') })
+  await p.click('#gfx [data-v="0"]')
   await p.click('#go'); await p.waitForFunction(() => window.halalzona.me, null, { timeout: 40000 }); await p.waitForTimeout(1500)
   const kick = async () => { await p.evaluate(() => { halalzona.input.pitch = 0; halalzona.me.mag[3] = 100 }); await p.mouse.down(); await p.waitForFunction(() => halalzona.me.mag[3] <= 90, null, { timeout: 20000 }); const r = await p.evaluate(() => halalzona.input.pitch / (100 - halalzona.me.mag[3])); await p.mouse.up(); await p.waitForTimeout(300); return +r.toFixed(4) }
   const stand = await kick()

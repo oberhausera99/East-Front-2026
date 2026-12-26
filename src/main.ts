@@ -16,17 +16,23 @@ import { View } from './view.ts'
 import { Hud, $ } from './hud.ts'
 import { Input } from './input.ts'
 import { Sound } from './audio.ts'
+import { Post, QUALITY, type Quality } from './post.ts'
 
 declare const __VERSION__: string
 const gl = $<HTMLCanvasElement>('gl')
 const renderer = new THREE.WebGLRenderer({ canvas: gl, antialias: true, powerPreference: 'high-performance' })
 renderer.shadowMap.enabled = true
-renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.15
-let ratio = Math.min(devicePixelRatio || 1, 1.75)
+renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = 0.9
+// grafika: -1 = automatikus (magasról indul, és lassú gépen visszavesz)
+const store = { get: () => { try { return localStorage.getItem('grafika') } catch { return null } }, set: (v: string) => { try { localStorage.setItem('grafika', v) } catch { /* beágyazva nem mindig engedélyezett */ } } }
+let choice = Number(store.get() ?? -1); if (![-1, 0, 1, 2].includes(choice)) choice = -1
+let quality: Quality = choice < 0 ? (matchMedia('(pointer: coarse)').matches ? 0 : 2) : (choice as Quality)
+const post = new Post(), top = () => Math.min(devicePixelRatio || 1, QUALITY[quality].ratio)
+let ratio = top()
 const hud = new Hud(), input = new Input(gl), sound = new Sound()
 hud.onMotion = () => sound.beep(1180, 0.07, 0.1)
 
-let world = new World(newSeed()), view = new View(world), me: Soldier | null = null
+let world = new World(newSeed()), view = new View(world, quality), me: Soldier | null = null
 let state: 'menu' | 'play' | 'pause' | 'end' = 'menu', menuT = 0
 const pick = { team: 0 as Team, role: 'inf' as Role, diff: 1 }
 let wasFlying = false, footLook = { yaw: 0, pitch: 0 }, mapOpen = false
@@ -34,7 +40,7 @@ let wasFlying = false, footLook = { yaw: 0, pitch: 0 }, mapOpen = false
 function newSeed() { return Math.floor(Math.random() * 1e6) }
 function resize() {
   renderer.setPixelRatio(ratio); renderer.setSize(innerWidth, innerHeight, false)
-  view.cam.aspect = innerWidth / innerHeight; view.cam.updateProjectionMatrix(); view.fx.mat.uniforms.h.value = innerHeight * ratio; hud.resize(innerWidth, innerHeight)
+  view.cam.aspect = innerWidth / innerHeight; view.cam.updateProjectionMatrix(); view.fx.mat.uniforms.h.value = innerHeight * ratio; post.resize(Math.floor(innerWidth * ratio), Math.floor(innerHeight * ratio), quality); hud.resize(innerWidth, innerHeight)
 }
 addEventListener('resize', resize)
 
@@ -44,6 +50,10 @@ input.ctrl = desktop
 $('ver').textContent = `Verzió: ${__VERSION__}`
 $('quit').hidden = !desktop
 $('quit').addEventListener('click', () => window.close())
+
+function setQuality(q: Quality) { quality = q; ratio = top(); view.setQuality(q); resize() }
+for (const b of $('gfx').querySelectorAll('button')) b.setAttribute('aria-pressed', String(Number(b.dataset.v) === choice))
+$('gfx').addEventListener('click', e => { const b = (e.target as HTMLElement).closest('button'); if (!b) return; for (const q of $('gfx').querySelectorAll('button')) q.setAttribute('aria-pressed', String(q === b)); choice = Number(b.dataset.v); store.set(b.dataset.v!); slow = 0; setQuality(choice < 0 ? 2 : (choice as Quality)) })
 
 // ---- menü ----
 for (const id of ['team', 'role', 'diff'] as const) $(id).addEventListener('click', e => {
@@ -63,7 +73,7 @@ $('go').addEventListener('click', () => {
   setTimeout(() => {
     view.dispose()
     const skill: [number, number] = [1, 1]; skill[1 - pick.team] = pick.diff
-    world = new World(newSeed(), skill); view = new View(world)
+    world = new World(newSeed(), skill); view = new View(world, quality)
     me = world.join(pick.team, pick.role); world.events.length = 0
     hud.bind(world, me); input.clear(); input.stance = 0; input.weapon = 3; input.yaw = me.yaw; input.pitch = 0; wasFlying = false
     resize(); $('load').hidden = true; $('hud').hidden = false; play()
@@ -110,8 +120,9 @@ function frame(now: number) {
   requestAnimationFrame(frame)
   const raw = Math.max(0, now - last) / 1000, dt = Math.min(0.05, raw); last = now
   if (state === 'menu' || state === 'play') {
-    // ha lassú a gép, csökkentjük a felbontást
-    if (document.visibilityState === 'visible' && raw < 0.5) { slow = raw > 0.03 ? slow + 1 : Math.max(0, slow - 1); if (slow > 70 && ratio > 0.65) { ratio *= 0.8; slow = 0; resize() } else if (slow > 70 && renderer.shadowMap.enabled) { renderer.shadowMap.enabled = false; view.scene.traverse(o => { const m = (o as THREE.Mesh).material as THREE.Material; if (m) m.needsUpdate = true }) } }
+    // ha lassú a gép: előbb a felbontás csökken, automatikus módban utána a grafikai fokozat is
+    if (document.visibilityState === 'visible' && raw < 0.5) { slow = raw > 0.024 ? slow + (raw > 0.1 ? 10 : raw > 0.05 ? 4 : 1) : Math.max(0, slow - 1)
+      if (slow > 70) { slow = 0; if (choice < 0 && quality > 0 && ratio <= top() * 0.85) setQuality((quality - 1) as Quality); else if (ratio > 0.65) { ratio = Math.max(0.65, ratio * 0.82); resize() } } }
     if (state === 'menu') menuT += dt
     if (me) {
       const flying = me.mode === 'drone' && me.alive
@@ -123,7 +134,7 @@ function frame(now: number) {
       cmds.set(me.id, c)
       if (!me.alive && me.respawn <= 0) { world.spawn(me); input.yaw = me.yaw; input.pitch = 0; input.stance = 0; input.weapon = 3; hud.say(me.role === 'inf' ? (world.front[me.team] > 25 ? `A front előretolódott: ${Math.round(world.front[me.team])} m` : 'Vissza a frontvonalra') : 'Nyomd meg az F gombot a drón indításához', 3) }
     }
-    if (world.winner !== null && state === 'menu') { view.dispose(); world = new World(newSeed()); view = new View(world); resize() }
+    if (world.winner !== null && state === 'menu') { view.dispose(); world = new World(newSeed()); view = new View(world, quality); resize() }
     world.step(dt, cmds)
     const ear = view.cam.position, yaw = view.cam.rotation.y
     for (const e of world.events) {
@@ -144,8 +155,8 @@ function frame(now: number) {
         sound.pause(true)
       }
     }
-    renderer.render(view.scene, view.cam)
+    post.render(renderer, view.scene, view.cam, view.thermal)
   }
 }
 resize(); requestAnimationFrame(frame)
-Object.assign(window, { halalzona: { get world() { return world }, get me() { return me }, get view() { return view }, input } })
+Object.assign(window, { halalzona: { get world() { return world }, get me() { return me }, get view() { return view }, input, setQuality, get quality() { return quality }, renderer, post } })

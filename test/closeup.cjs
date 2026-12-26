@@ -3,6 +3,7 @@ const { chromium } = require('playwright'), path = require('path'), out = proces
 ;(async () => {
   const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }), p = await b.newPage({ viewport: { width: 1000, height: 600 } }), errs = []
   p.on('pageerror', e => errs.push(e.message))
+  await p.addInitScript(q => { try { localStorage.setItem('grafika', q) } catch {} }, process.env.GRAFIKA || '0') // videokártya nélkül csak az alacsony fokozat elég gyors
   await p.goto('file://' + path.resolve(__dirname, '../dist/index.html')); await p.waitForTimeout(1500); await p.click('#team .red'); await p.click('#role [data-v=op]'); await p.click('#go')
   await p.waitForFunction(() => window.halalzona.me, null, { timeout: 30000 })
   await p.keyboard.down('KeyF'); await p.waitForTimeout(400); await p.keyboard.up('KeyF'); await p.waitForFunction(() => halalzona.me.drone, null, { timeout: 40000 })

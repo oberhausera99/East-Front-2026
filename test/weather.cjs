@@ -3,6 +3,7 @@ const { chromium } = require('playwright'), path = require('path'), assert = req
 ;(async () => {
   const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }), p = await b.newPage({ viewport: { width: 900, height: 520 } }), errs = []
   p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && !/ERR_/.test(m.text()) && errs.push(m.text()))
+  await p.addInitScript(q => { try { localStorage.setItem('grafika', q) } catch {} }, process.env.GRAFIKA || '0') // videokártya nélkül csak az alacsony fokozat elég gyors
   await p.goto('file://' + path.resolve(__dirname, '../dist/index.html')); await p.waitForTimeout(800); await p.click('#role [data-v=op]'); await p.click('#go'); await p.waitForFunction(() => window.halalzona.me, null, { timeout: 30000 })
   await p.evaluate(() => { const g = halalzona, w = g.world, T = w.terrain, H = T.houses.find(h => h.z < -620), d = H.doors[1]; w.soldiers.forEach(q => { if (q !== g.me) { q.brain.think = () => ({ mx: 0, mz: 0, up: 0, yaw: 1, pitch: 0, stance: 0 }); if (q.team === g.me.team) { q.alive = false; q.respawn = 999 } } }); g.me.hp = 1e6
     g.sky = (kind, t = 200) => { w.time = t; w.sky = kind ? [{ from: 0, to: 1e6, kind, power: 1 }] : [] }

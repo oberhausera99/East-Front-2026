@@ -2,7 +2,7 @@
 const { chromium } = require('playwright'), path = require('path'), assert = require('assert'), out = process.argv[2] || '.'
 ;(async () => {
   const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }), p = await b.newPage({ viewport: { width: 900, height: 520 } }), errs = []
-  p.on('pageerror', e => errs.push(e.message)); await p.goto('file://' + path.resolve(__dirname, '../dist/index.html')); await p.waitForTimeout(600); await p.click('#go'); await p.waitForFunction(() => window.halalzona.me, null, { timeout: 30000 })
+  p.on('pageerror', e => errs.push(e.message)); await p.addInitScript(q => { try { localStorage.setItem('grafika', q) } catch {} }, process.env.GRAFIKA || '0'); await p.goto('file://' + path.resolve(__dirname, '../dist/index.html')); await p.waitForTimeout(600); await p.click('#go'); await p.waitForFunction(() => window.halalzona.me, null, { timeout: 30000 })
   const shot = async (n, ms = 900) => { await p.waitForTimeout(ms); await p.screenshot({ path: path.join(out, n + '.png') }) }
   await p.evaluate(() => { const g = halalzona, w = g.world; w.soldiers.forEach(s => { if (s !== g.me) { s.alive = false; s.respawn = 999 } }); const op = w.soldiers.find(s => s.team === g.me.team && s !== g.me)
     g.boom = (x, y, z) => { w.events.push({ t: 'boom', pos: { x, y, z }, armed: true }); w.explode({ x, y, z }, op, 16, 5, 'drone', false) }

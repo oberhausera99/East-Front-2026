@@ -4,6 +4,7 @@ const { chromium } = require('playwright'), path = require('path'), out = proces
   const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }), p = await b.newPage({ viewport: { width: 1180, height: 680 } }), errs = []
   p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && !/ERR_|Failed to load/.test(m.text()) && errs.push(m.text()))
   const shot = n => p.screenshot({ path: path.join(out, n + '.png') })
+  await p.addInitScript(q => { try { localStorage.setItem('grafika', q) } catch {} }, process.env.GRAFIKA || '0') // videokártya nélkül csak az alacsony fokozat elég gyors
   await p.goto('file://' + path.resolve(__dirname, '../dist/index.html')); await p.waitForTimeout(4000); await shot('1-menu')
   await p.click('#go'); await p.waitForFunction(() => window.halalzona.me, null, { timeout: 30000 }); await p.waitForTimeout(3000); await shot('2-front')
   await p.keyboard.down('KeyW'); await p.keyboard.down('ShiftLeft'); await p.waitForTimeout(3000); await p.keyboard.up('ShiftLeft'); await p.keyboard.up('KeyW')

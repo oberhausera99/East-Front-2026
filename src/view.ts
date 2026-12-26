@@ -2,7 +2,9 @@ import * as THREE from 'three'
 import { C, TEAM, WEAPONS } from './config.ts'
 import { SUB, clamp, lerp, rng, smooth, type Box, type Break, type House, type Terrain, type V3 } from './terrain.ts'
 import { angDiff, eyeH, type Drone, type Ev, type Soldier, type World } from './sim.ts'
-import { box, cyl, droneRig, itemGeos, mat, merge, part, soldierRig, treeGeos, type DroneRig, type Rig } from './models.ts'
+import { bev, box, cyl, droneRig, hand, itemGeos, leafMat, leafyGeos, limb, mat, merge, part, soldierRig, treeGeos, type DroneRig, type Rig } from './models.ts'
+import { WET, detailed, groundMat, textures } from './textures.ts'
+import { QUALITY, type Quality } from './post.ts'
 
 const FOG = 0xc3beae
 const col = (h: number) => new THREE.Color(h)
@@ -18,7 +20,7 @@ const LIGHT = [
   L([-0.25, 0.55, -0.6], 0xa9c2ee, 1.9, 0x7088b0, 0x3a4152, 2.1, 0x26324a, 360, 0x121c30, 0x2c384c, 0x8fa8d8, 1),
 ]
 const hotMat = new THREE.MeshBasicMaterial({ color: 0xffffff })
-const P = { dry: col(0xa3935a), green: col(0x7d8148), wood: col(0x4a4429), marsh: col(0x4b4a31), mud: col(0x5a4735), dark: col(0x382c23), rock: col(0x7a7361) }
+const P = { dry: col(0xa1916a), green: col(0x76744f), wood: col(0x4a4429), marsh: col(0x4b4a31), mud: col(0x5a4735), dark: col(0x382c23), rock: col(0x7a7361) }
 
 /** Lágy, színes részecskék (füst, tűz, föld). */
 class Particles {
@@ -30,9 +32,12 @@ class Particles {
     for (let i = 0; i < this.N; i++) this.d.push({ v: { x: 0, y: 0, z: 0 }, life: 0, max: 1, s0: 0, s1: 0, g: 0, c: new THREE.Color(), a: 0 })
     this.geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3)); this.geo.setAttribute('aCol', new THREE.BufferAttribute(this.col, 4)); this.geo.setAttribute('aSize', new THREE.BufferAttribute(this.size, 1))
     this.mat = new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, uniforms: { h: { value: 800 }, fog: { value: col(FOG) } },
-      vertexShader: 'attribute vec4 aCol;attribute float aSize;varying vec4 vC;varying float vF;uniform float h;void main(){vC=aCol;vec4 p=modelViewMatrix*vec4(position,1.);vF=smoothstep(150.,620.,-p.z);gl_Position=projectionMatrix*p;gl_PointSize=min(600.,aSize*h*projectionMatrix[1][1]*.5/max(.1,-p.z));}',
-      fragmentShader: 'varying vec4 vC;varying float vF;uniform vec3 fog;void main(){float d=length(gl_PointCoord-.5)*2.;float a=vC.a*smoothstep(1.,.25,d);if(a<.004)discard;gl_FragColor=vec4(mix(vC.rgb,fog,vF),a);\n#include <colorspace_fragment>\n}',
+      transparent: true, depthWrite: false, uniforms: { h: { value: 800 }, fog: { value: col(FOG) }, tR: { value: textures().relief } },
+      vertexShader: 'attribute vec4 aCol;attribute float aSize;varying vec4 vC;varying float vF;varying vec2 vS;uniform float h;void main(){vC=aCol;vS=vec2(float(gl_VertexID%97)*.37,float(gl_VertexID%61)*.53);vec4 p=modelViewMatrix*vec4(position,1.);vF=smoothstep(150.,620.,-p.z);gl_Position=projectionMatrix*p;gl_PointSize=min(600.,aSize*h*projectionMatrix[1][1]*.5/max(.1,-p.z));}',
+      fragmentShader: `varying vec4 vC;varying float vF;varying vec2 vS;uniform vec3 fog;uniform sampler2DArray tR;
+        void main(){vec2 q=gl_PointCoord-.5;float r=length(q)*2.,A=vS.x*7.;vec2 k=mat2(cos(A),-sin(A),sin(A),cos(A))*q;float n=texture(tR,vec3(k*.16+vS,1.)).a*.35+texture(tR,vec3(k*.3+vS.yx,9.)).a*.65;
+        float d=r+(.5-n)*.95,a=vC.a*smoothstep(1.,.3,d)*smoothstep(1.,.8,r);if(a<.004)discard;float fire=smoothstep(.45,.8,vC.r-vC.b);
+        vec3 c=vC.rgb*mix(.62+.6*smoothstep(.35,-.4,q.y+(n-.5)*.7),1.4+9.*(1.-r)*(1.-r),fire);gl_FragColor=vec4(mix(c,fog,vF*(1.-fire)),a);\n#include <colorspace_fragment>\n}`,
     })
     this.pts = new THREE.Points(this.geo, this.mat); this.pts.frustumCulled = false
   }
@@ -56,6 +61,8 @@ class Particles {
 
 /** Egy talajdarab mérete cellákban. */
 const CHUNK = 26
+/** Eddig látszik fű (m). */
+const GRASS = 46
 export class View {
   w: World
   scene = new THREE.Scene()
@@ -70,7 +77,8 @@ export class View {
   private rigs: Rig[] = []
   private drones = new Map<number, DroneRig>()
   private flags: { cloth: THREE.Mesh; ring: THREE.Mesh }[] = []
-  private trees: { m: THREE.InstancedMesh; x: number; z: number }[] = []
+  private trees: { m: THREE.InstancedMesh; near: THREE.InstancedMesh; x: number; z: number }[] = []
+  private q: Quality = 2; private leafM = leafMat({ value: 0 })
   private grass: THREE.InstancedMesh; private grassAt = { x: 1e9, z: 1e9 }
   private time = { value: 0 }
   private smokes: V3[] = []; private smokeT = 0
@@ -81,13 +89,13 @@ export class View {
   private eyeY = 1.65; private ads = 0
   private pop: Float32Array
 
-  constructor(w: World) {
-    this.w = w
+  constructor(w: World, q: Quality = 2) {
+    this.w = w; this.q = q; this.leafM = leafMat(this.time)
     const s = this.scene, T = w.terrain
     s.fog = new THREE.Fog(FOG, 60, 620)
     s.add(this.rain, this.hemi, this.sun, this.sun.target, this.flash, this.fx.pts)
     Object.assign(this.sun.shadow.camera, { left: -70, right: 70, top: 70, bottom: -70, near: 1, far: 320 })
-    this.sun.castShadow = true; this.sun.shadow.mapSize.set(2048, 2048); this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.06
+    this.sun.castShadow = true; this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = 0.05; this.sun.shadow.radius = 2.2
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(1200, 24, 14), new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false, uniforms: { sun: { value: new THREE.Vector3(0.62, 0.3, 0.35).normalize() }, fog: { value: col(FOG) }, zen: { value: col(0) }, cloud: { value: col(0) }, glow: { value: col(0) }, star: { value: 0 } },
       vertexShader: 'varying vec3 d;void main(){d=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
@@ -98,18 +106,18 @@ export class View {
     }))
     this.sky.frustumCulled = false; s.add(this.sky)
     this.scene.add(this.bits, this.stumps); this.ground(T); this.water(); this.forest(T); this.props(T)
-    this.grass = this.makeGrass()
+    this.grass = this.makeGrass(); this.setQuality(q)
     for (const q of w.soldiers) this.rigs.push(this.newRig(q))
     this.pop = new Float32Array(w.soldiers.length)
     for (const f of w.flags) this.flags.push(this.flag(f.pos))
     const tg = new THREE.BoxGeometry(0.035, 0.035, 1).translate(0, 0, 0.5), tm = new THREE.MeshBasicMaterial({ color: 0xffd98a, fog: false })
     for (let i = 0; i < 48; i++) { const m = new THREE.Mesh(tg, tm); m.visible = false; m.frustumCulled = false; s.add(m); this.tracers.push({ m, life: 0 }) }
     // kézben tartott géppuska
-    const g = this.held = new THREE.Mesh(this.items[3]!, mat), sleeve = w.soldiers[0] ? 0x59633f : 0
-    const arms = new THREE.Mesh(merge([box(0.1, 0.1, 0.42, sleeve, 0.06, -0.2, 0.36, -0.25, 0.2), box(0.1, 0.1, 0.5, sleeve, -0.17, -0.2, 0.05, -0.3, -0.55), box(0.08, 0.08, 0.12, 0x2c2a24, 0.01, -0.13, 0.14), box(0.09, 0.07, 0.13, 0x2c2a24, -0.03, -0.11, -0.22)]), mat)
+    const g = this.held = new THREE.Mesh(this.items[3]!, mat), sleeve = w.soldiers[0] ? 0x5e604f : 0
+    const arms = new THREE.Mesh(merge([hand(0, -0.1, 0.155, 1), hand(-0.02, -0.155, -0.07, -1, -0.5), limb([0.035, -0.1, 0.19], [0.13, -0.27, 0.5], 0.043, 0.06, sleeve, 12), limb([-0.06, -0.175, -0.04], [-0.26, -0.36, 0.42], 0.043, 0.062, sleeve, 12), limb([0.036, -0.102, 0.195], [0.045, -0.118, 0.225], 0.047, 0.049, 0x2c2a24, 12), limb([-0.066, -0.18, -0.025], [-0.08, -0.193, 0.007], 0.047, 0.049, 0x2c2a24, 12)]), mat)
     this.muzzle = new THREE.Mesh(new THREE.IcosahedronGeometry(0.09, 0), new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.9 }))
     this.muzzle.position.set(0, 0.02, -0.95); this.muzzle.visible = false
-    const fist = new THREE.Mesh(merge([box(0.095, 0.095, 0.44, sleeve, 0.03, -0.16, 0.32, -0.32, 0.1), box(0.075, 0.09, 0.1, 0x2c2a24, 0, -0.05, 0.05)]), mat)
+    const fist = new THREE.Mesh(merge([hand(0, -0.045, 0.035, 1), limb([0.03, -0.05, 0.07], [0.12, -0.25, 0.5], 0.04, 0.058, sleeve, 12), limb([0.031, -0.053, 0.078], [0.038, -0.068, 0.108], 0.044, 0.046, 0x2c2a24, 12)]), mat)
     this.heldArms = [arms, fist]
     this.gun.add(g, arms, fist, this.muzzle); this.cam.add(this.gun); s.add(this.cam)
   }
@@ -118,7 +126,7 @@ export class View {
 
   private ground(T: Terrain) {
     const { nx, nz, cell, x0, z0 } = T, R = rng(7), c = new THREE.Color(), CH = CHUNK
-    const n = new THREE.Vector3(), colors = new Float32Array(nx * nz * 3), normals = new Float32Array(nx * nz * 3)
+    const n = new THREE.Vector3(), colors = new Float32Array(nx * nz * 3), normals = new Float32Array(nx * nz * 3), weights = new Float32Array(nx * nz * 3)
     for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
       const k = j * nx + i, h = (a: number, b: number) => T.h[clamp(b, 0, nz - 1) * nx + clamp(a, 0, nx - 1)]
       n.set(h(i - 1, j) - h(i + 1, j), cell * 2, h(i, j - 1) - h(i, j + 1)).normalize(); normals.set([n.x, n.y, n.z], k * 3)
@@ -126,42 +134,50 @@ export class View {
       c.copy(P.dry).lerp(P.green, smooth(-0.35, 0.45, T.noise(x / 45, z / 45, 70) + T.noise(x / 13, z / 13, 71) * 0.35))
       c.lerp(P.rock, smooth(0.93, 0.8, n.y) * 0.8); c.lerp(P.wood, T.forest[k] * 0.85); c.lerp(P.marsh, T.marsh[k])
       c.lerp(P.mud, clamp(T.dirt[k] * 1.1, 0, 1)); c.lerp(P.dark, smooth(0.6, 1, T.dirt[k]) * 0.55)
-      c.multiplyScalar(0.9 + R() * 0.2); colors.set([c.r, c.g, c.b], k * 3)
+      c.multiplyScalar(0.95 + R() * 0.1); colors.set([c.r, c.g, c.b], k * 3); weights.set([clamp(Math.max(T.dirt[k] * 1.1, smooth(0.93, 0.8, n.y)), 0, 1), T.forest[k], T.marsh[k]], k * 3)
     }
-    this.gn = normals; this.gc = colors
-    const cv = document.createElement('canvas'); cv.width = cv.height = 256
-    const g = cv.getContext('2d')!, im = g.createImageData(256, 256)
-    for (let i = 0; i < 65536; i++) { const v = 205 + R() * 50 - (R() < 0.12 ? 45 : 0); im.data.set([v, v, v, 255], i * 4) }
-    g.putImageData(im, 0, 0); g.globalAlpha = 0.35; g.drawImage(cv, 0, 0, 64, 64, 0, 0, 256, 256)
-    const tex = new THREE.CanvasTexture(cv); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4
-    const m = new THREE.MeshLambertMaterial({ vertexColors: true, map: tex })
+    this.gn = normals; this.gc = colors; this.gw = weights
+    const m = groundMat()
     for (let J = 0; J < nz - 1; J += CH) for (let I = 0; I < nx - 1; I += CH) {
-      const w = Math.min(CH, nx - 1 - I), d = Math.min(CH, nz - 1 - J), pos: number[] = [], nor: number[] = [], co: number[] = [], uv: number[] = [], idx: number[] = [], at = new Map<number, number>()
+      const w = Math.min(CH, nx - 1 - I), d = Math.min(CH, nz - 1 - J), pos: number[] = [], nor: number[] = [], co: number[] = [], wt: number[] = [], idx: number[] = [], at = new Map<number, number>()
       for (let j = 0; j <= d; j++) for (let i = 0; i <= w; i++) {
         const k = (J + j) * nx + I + i, x = x0 + (I + i) * cell, z = z0 + (J + j) * cell
-        pos.push(x, T.h[k], z); nor.push(normals[k * 3], normals[k * 3 + 1], normals[k * 3 + 2]); co.push(colors[k * 3], colors[k * 3 + 1], colors[k * 3 + 2]); uv.push(x / 7, z / 7)
+        pos.push(x, T.h[k], z); nor.push(normals[k * 3], normals[k * 3 + 1], normals[k * 3 + 2]); co.push(colors[k * 3], colors[k * 3 + 1], colors[k * 3 + 2]); wt.push(weights[k * 3], weights[k * 3 + 1], weights[k * 3 + 2])
         if (i < w && j < d) { const a = j * (w + 1) + i, b = a + 1, c2 = a + w + 1; at.set(k, idx.length); idx.push(a, c2, b, b, c2, c2 + 1) }
       }
       const q = new THREE.BufferGeometry()
-      q.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); q.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); q.setAttribute('color', new THREE.Float32BufferAttribute(co, 3)); q.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); q.setIndex(idx)
+      q.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); q.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); q.setAttribute('color', new THREE.Float32BufferAttribute(co, 3)); q.setAttribute('aW', new THREE.Float32BufferAttribute(wt, 3)); q.setIndex(idx)
       const mesh = new THREE.Mesh(q, m); mesh.receiveShadow = true; this.scene.add(mesh); this.land.push({ mesh, at, cells: new Set(), fine: null })
     }
   }
   private water() {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(1100, 2000).rotateX(-Math.PI / 2), new THREE.MeshPhongMaterial({ color: 0x4f5750, specular: 0x4a453a, shininess: 40, transparent: true, opacity: 0.86 }))
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(1100, 2000).rotateX(-Math.PI / 2), this.waterMat())
     m.position.y = -0.12; this.scene.add(m)
   }
+  private waterMat() {
+    const m = new THREE.MeshStandardMaterial({ color: 0x2b3029, roughness: 0.12, transparent: true, opacity: 0.8 })
+    m.onBeforeCompile = s => {
+      s.uniforms.uT = this.time; s.uniforms.uS = this.skyTone; s.uniforms.tR = { value: textures().relief }
+      s.vertexShader = 'varying vec3 vP;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvP=position;')
+      s.fragmentShader = 'varying vec3 vP;uniform float uT;uniform vec3 uS;uniform sampler2DArray tR;uniform mat3 normalMatrix;\n' + s.fragmentShader
+        .replace('#include <normal_fragment_maps>', 'vec2 wn=texture(tR,vec3(vP.xz/5.+vec2(uT*.02,uT*.013),1.)).rg+texture(tR,vec3(vP.zx/3.1-vec2(uT*.017,-uT*.024),9.)).rg-1.;normal=normalize(normal+normalMatrix*vec3(wn.x,0.,wn.y)*.22);')
+        .replace('#include <opaque_fragment>', 'float fr=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),3.);outgoingLight=mix(outgoingLight,uS,fr*.8+.06);diffuseColor.a=mix(.7,.97,fr);\n#include <opaque_fragment>')
+    }
+    return m
+  }
+  private skyTone = { value: new THREE.Color() }
   private forest(T: Terrain) {
-    const geos = treeGeos(), S = 80, cells = new Map<string, number[]>(), o = new THREE.Object3D(), c = new THREE.Color(), R = rng(3)
+    const geos = treeGeos(), fine = leafyGeos(), S = 40, cells = new Map<string, number[]>(), o = new THREE.Object3D(), c = new THREE.Color(), R = rng(3)
     T.trees.forEach((t, i) => { const k = `${t.kind},${Math.floor(t.x / S)},${Math.floor(t.z / S)}`; const a = cells.get(k); if (a) a.push(i); else cells.set(k, [i]) })
-    const tm = mat.clone(); tm.side = THREE.DoubleSide
+    const tm = detailed(new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide }))
     for (const [k, ids] of cells) {
       const [kind, i, j] = k.split(',').map(Number), m = new THREE.InstancedMesh(geos[kind], tm, ids.length)
       ids.forEach((id, n) => {
         const t = T.trees[id]; o.position.set(t.x, t.y, t.z); o.rotation.set((R() - 0.5) * 0.06, t.rot, (R() - 0.5) * 0.06); o.scale.set(t.h * (0.9 + R() * 0.25), t.h, t.h * (0.9 + R() * 0.25)); o.updateMatrix(); m.setMatrixAt(n, o.matrix); this.where[id] = { m, n }
-        m.setColorAt(n, c.setScalar(0.8 + R() * 0.4))
+        const v = 0.8 + R() * 0.4, w = (R() - 0.5) * 0.22; m.setColorAt(n, c.setRGB(v * (1 + w), v, v * (1 - w * 0.5)))
       })
-      m.castShadow = m.receiveShadow = true; m.computeBoundingSphere(); m.boundingSphere!.radius += 14; this.scene.add(m); this.trees.push({ m, x: (i + 0.5) * S, z: (j + 0.5) * S })
+      const near = new THREE.InstancedMesh(fine[kind], this.leafM, ids.length); near.instanceMatrix = m.instanceMatrix; near.instanceColor = m.instanceColor; near.castShadow = near.receiveShadow = true; near.visible = false
+      m.castShadow = m.receiveShadow = true; m.computeBoundingSphere(); m.boundingSphere!.radius += 14; near.boundingSphere = m.boundingSphere; this.scene.add(m, near); this.trees.push({ m, near, x: (i + 0.5) * S, z: (j + 0.5) * S })
     }
   }
   private props(T: Terrain) {
@@ -196,7 +212,7 @@ export class View {
   private where: { m: THREE.InstancedMesh; n: number }[] = []; private falling: { id: number; t: number; q: THREE.Quaternion; dx: number; dz: number; base: THREE.Matrix4 }[] = []
   private wire = new Map<string, number>()
   private bits = this.pool(new THREE.BoxGeometry(1, 0.6, 0.8), 900); private stumps = this.pool(new THREE.CylinderGeometry(0.9, 1.1, 1, 8), 400); private bi = 0; private si = 0
-  private pool(g: THREE.BufferGeometry, n: number) { const m = new THREE.InstancedMesh(g, new THREE.MeshLambertMaterial(), n); m.count = 0; m.frustumCulled = false; m.receiveShadow = true; m.setColorAt(0, col(0xffffff)); return m }
+  private pool(g: THREE.BufferGeometry, n: number) { const m = new THREE.InstancedMesh(g, new THREE.MeshStandardMaterial({ roughness: 0.95 }), n); m.count = 0; m.frustumCulled = false; m.receiveShadow = true; m.setColorAt(0, col(0xffffff)); return m }
   private count(g: THREE.BufferGeometry[], to: number, base = 0) { let n = base; if (!base) for (let i = 0; i < to; i++) n += g[i].attributes.position.count; return n }
   private boxGeos(b: Box): THREE.BufferGeometry[] {
     const T = this.w.terrain, R = rng(Math.round(b.x * 71 + b.z * 13)), w = b.hw * 2, d = b.hd * 2, h = b.y1 - b.y0, g: THREE.BufferGeometry[] = []
@@ -219,7 +235,7 @@ export class View {
     const has = (x: number, y: number, z: number, kind: string) => H.parts.some(b => b.kind === kind && Math.abs(b.x - x) <= b.hw + 0.05 && Math.abs(b.z - z) <= b.hd + 0.05 && y >= b.y0 && y <= b.y1)
     const segs = new Set<number>()
     for (const b of H.parts) {
-      if (b.kind !== 'roof') { g.push(box(b.hw * 2, b.y1 - b.y0, b.hd * 2, b.kind === 'house' ? wall : b.kind === 'crate' ? 0x6b5236 : 0xb09a7c, b.x, (b.y0 + b.y1) / 2, b.z)); continue }
+      if (b.kind !== 'roof') { g.push(box(b.hw * 2, b.y1 - b.y0, b.hd * 2, b.kind === 'house' ? wall : b.kind === 'crate' ? 0x6b5236 : 0xa39e92, b.x, (b.y0 + b.y1) / 2, b.z)); continue }
       if (segs.has(b.seg!)) continue; segs.add(b.seg!)
       const roof = new THREE.CylinderGeometry(W * 0.62, W * 0.62, (H.along ? b.hd : b.hw) * 2, 3, 1).rotateX(-Math.PI / 2) as THREE.BufferGeometry
       roof.scale(1.08, 0.62, 1); g.push(part(roof, tile, b.x, top + W * 0.19, b.z, 0, H.along ? 0 : Math.PI / 2))
@@ -263,13 +279,13 @@ export class View {
     }
   }
   // ---- kráterek: a sérült talajcellák finom hálót kapnak, a durva háromszögeik eltűnnek ----
-  private land: { mesh: THREE.Mesh; at: Map<number, number>; cells: Set<number>; fine: THREE.Mesh | null }[] = []; private gn!: Float32Array; private gc!: Float32Array; private torn = new Set<number>()
+  private land: { mesh: THREE.Mesh; at: Map<number, number>; cells: Set<number>; fine: THREE.Mesh | null }[] = []; private gn!: Float32Array; private gc!: Float32Array; private gw!: Float32Array; private torn = new Set<number>()
   private crater(cells: number[]) {
     const { nx } = this.w.terrain, per = Math.ceil((nx - 1) / CHUNK)
     for (const k of cells) { const c = Math.floor(Math.floor(k / nx) / CHUNK) * per + Math.floor((k % nx) / CHUNK); this.land[c].cells.add(k); this.torn.add(c) }
   }
   private regrade(c: number) {
-    const T = this.w.terrain, L = this.land[c], { nx, cell, x0, z0 } = T, pos: number[] = [], nor: number[] = [], co: number[] = [], uv: number[] = [], idx: number[] = [], S1 = SUB + 1, st = cell / SUB
+    const T = this.w.terrain, L = this.land[c], { nx, cell, x0, z0 } = T, pos: number[] = [], nor: number[] = [], co: number[] = [], wt: number[] = [], idx: number[] = [], S1 = SUB + 1, st = cell / SUB
     const index = L.mesh.geometry.index!, N = new THREE.Vector3(), col3 = new THREE.Color(), dirt = new THREE.Color()
     for (const k of L.cells) {
       const at = L.at.get(k); if (at !== undefined) { for (let q = 0; q < 6; q++) index.setX(at + q, 0); index.needsUpdate = true; L.at.delete(k) }
@@ -280,12 +296,12 @@ export class View {
         const tri = (A: Float32Array, m: number) => { const B = A[(k + 1) * 3 + m], D = A[(k + nx) * 3 + m], q = fx + fz < 1 ? A[k * 3 + m] : A[(k + nx + 1) * 3 + m]; return fx + fz < 1 ? q + (B - q) * fx + (D - q) * fz : q + (D - q) * (1 - fx) + (B - q) * (1 - fz) }
         pos.push(x, T.height(x, z), z)
         N.set(tri(this.gn, 0), tri(this.gn, 1), tri(this.gn, 2)); N.x -= (T.pit(x + 0.4, z) - T.pit(x - 0.4, z)) / 0.8; N.z -= (T.pit(x, z + 0.4) - T.pit(x, z - 0.4)) / 0.8; N.normalize(); nor.push(N.x, N.y, N.z)
-        const w = clamp(Math.abs(d) * 7, 0, 1); col3.setRGB(tri(this.gc, 0), tri(this.gc, 1), tri(this.gc, 2)); dirt.copy(P.mud).lerp(P.dark, smooth(0.1, 0.8, -d)).multiplyScalar(0.85 + ((a * 7 + b * 13 + k) % 5) * 0.06); col3.lerp(dirt, w); co.push(col3.r, col3.g, col3.b); uv.push(x / 7, z / 7)
+        const w = clamp(Math.abs(d) * 7, 0, 1); col3.setRGB(tri(this.gc, 0), tri(this.gc, 1), tri(this.gc, 2)); dirt.copy(P.mud).lerp(P.dark, smooth(0.1, 0.8, -d)).multiplyScalar(0.85 + ((a * 7 + b * 13 + k) % 5) * 0.06); col3.lerp(dirt, w); co.push(col3.r, col3.g, col3.b); wt.push(lerp(tri(this.gw, 0), 1, w), tri(this.gw, 1), tri(this.gw, 2))
         if (a < SUB && b < SUB) { const p = v0 + b * S1 + a; idx.push(p, p + S1, p + 1, p + 1, p + S1, p + S1 + 1) }
       }
     }
     const g = new THREE.BufferGeometry()
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(co, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx)
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(co, 3)); g.setAttribute('aW', new THREE.Float32BufferAttribute(wt, 3)); g.setIndex(idx)
     if (L.fine) { L.fine.geometry.dispose(); L.fine.geometry = g } else { L.fine = new THREE.Mesh(g, L.mesh.material); L.fine.receiveShadow = true; this.scene.add(L.fine) }
   }
   private updateBroken(dt: number) {
@@ -307,53 +323,70 @@ export class View {
   private flag(p: V3) {
     const pole = new THREE.Mesh(merge([cyl(0.045, 0.06, 5.4, 6, 0xb7b0a0, 0, 2.5, 0), cyl(0.5, 0.65, 0.3, 8, 0x6d675a, 0, 0.05, 0)]), mat); pole.position.set(p.x, p.y, p.z); pole.castShadow = true
     const cg = new THREE.PlaneGeometry(2, 1.25, 10, 1).translate(1.05, 0, 0)
-    const cm = new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide, emissive: 0x222222 })
+    const cm = new THREE.MeshStandardMaterial({ color: 0xffffff, side: THREE.DoubleSide, emissive: 0x222222, roughness: 0.9 })
     cm.onBeforeCompile = s => { s.uniforms.uT = this.time; s.vertexShader = 'uniform float uT;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed.z+=sin(position.x*3.2-uT*6.)*.13*position.x;transformed.y-=position.x*position.x*.05;') }
     const cloth = new THREE.Mesh(cg, cm); cloth.position.set(p.x, p.y + 1, p.z); cloth.visible = false; cloth.castShadow = true
     const ring = new THREE.Mesh(new THREE.RingGeometry(C.flagRadius - 0.12, C.flagRadius, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xf2e6c0, transparent: true, opacity: 0.5, depthTest: false }))
     ring.position.set(p.x, p.y + 0.15, p.z); this.scene.add(pole, cloth, ring)
     return { cloth, ring }
   }
+  /** Fűcsomó: hajlított szálak, tövüknél sötétebbek; a normáljuk felfelé néz, hogy a talajjal együtt világosodjanak. */
   private makeGrass() {
     const pos: number[] = [], co: number[] = [], R = rng(5)
-    for (let i = 0; i < 6; i++) {
-      const a = i * 1.05 + R(), r = R() * 0.28, x = Math.cos(a) * r, z = Math.sin(a) * r, b = R() * 3, w = 0.055, h = 0.65 + R() * 0.4, lx = (R() - 0.5) * 0.3, lz = (R() - 0.5) * 0.3
-      pos.push(x - Math.cos(b) * w, -0.05, z - Math.sin(b) * w, x + Math.cos(b) * w, -0.05, z + Math.sin(b) * w, x + lx, h, z + lz); co.push(0.45, 0.45, 0.4, 0.45, 0.45, 0.4, 1.15, 1.12, 1)
+    for (let i = 0; i < 11; i++) {
+      const a = i * 2.4, r = Math.sqrt(i / 11) * 0.42, x = Math.cos(a) * r, z = Math.sin(a) * r, b = R() * 3.14, w = 0.011 + R() * 0.012, h = 0.5 + R() * 0.62, l = 0.1 + R() * 0.28, t = R() * 6.28, lx = Math.cos(t) * l, lz = Math.sin(t) * l, cx = Math.cos(b), cz = Math.sin(b), tone = 0.85 + R() * 0.4, seed = R() < 0.18
+      const P0 = [x, -0.06, z], P1 = [x + lx * 0.3, h * 0.55, z + lz * 0.3], P2 = [x + lx, h, z + lz], q = (p: number[], k: number) => [p[0] + cx * k, p[1], p[2] + cz * k]
+      const A = q(P0, -w), B = q(P0, w), D = q(P1, w * 0.85), E = q(P1, -w * 0.85), F = q(P2, seed ? w * 1.2 : 0)
+      pos.push(...A, ...B, ...D, ...A, ...D, ...E, ...E, ...D, ...F); const lo = 0.34, mi = 0.85 * tone, hi = (seed ? 1.5 : 1.15) * tone
+      co.push(lo, lo, lo * 0.9, lo, lo, lo * 0.9, mi, mi, mi * 0.9, lo, lo, lo * 0.9, mi, mi, mi * 0.9, mi, mi, mi * 0.9, mi, mi, mi * 0.9, mi, mi, mi * 0.9, hi, hi * 0.97, hi * 0.8)
     }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(co, 3))
     g.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3))
-    const m = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })
-    m.onBeforeCompile = s => { s.uniforms.uT = this.time; s.vertexShader = 'uniform float uT;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vec4 ip=instanceMatrix*vec4(0.,0.,0.,1.);transformed.x+=sin(uT*1.9+ip.x*.35+ip.z*.2)*.13*position.y;') }
-    const im = new THREE.InstancedMesh(g, m, 9000); im.frustumCulled = false; im.receiveShadow = true; im.setColorAt(0, col(0xffffff)); this.scene.add(im)
+    const m = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.9 })
+    m.onBeforeCompile = s => {
+      s.uniforms.uT = this.time; s.uniforms.uC = this.grassEye
+      s.vertexShader = 'uniform float uT;uniform vec3 uC;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+        {vec3 ip=(instanceMatrix*vec4(0.,0.,0.,1.)).xyz;float gust=sin(uT*.7+ip.x*.05+ip.z*.03)*.5+.6,y=max(0.,position.y);transformed.y*=smoothstep(${GRASS}.,${GRASS - 14}.,distance(ip.xz,uC.xz));
+        transformed.x+=(sin(uT*1.9+ip.x*.35+ip.z*.2+position.x*3.)*.11*gust+.05*gust)*y*y;transformed.z+=cos(uT*1.6+ip.z*.4+position.z*4.)*.06*gust*y*y;}`)
+      s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal=normalize(vNormal);')
+    }
+    const im = new THREE.InstancedMesh(g, m, QUALITY[2].grass); im.frustumCulled = false; im.receiveShadow = true; im.setColorAt(0, col(0xffffff)); im.count = 0; this.scene.add(im)
     return im
   }
+  private grassEye = { value: new THREE.Vector3() }; private grassJob: { j: number; end: number; n: number; x: number; z: number; near: House[] } | null = null
+  private grassM = new Float32Array(QUALITY[2].grass * 16); private grassC = new Float32Array(QUALITY[2].grass * 3)
+  /** A fű a kamerával együtt mozog; az újraültetés több képkockára oszlik, hogy ne akadjon. */
   private updateGrass() {
-    const T = this.w.terrain, p = this.cam.position, S = 0.95, RAD = 44, im = this.grass
-    im.visible = p.y - T.height(p.x, p.z) < 45
-    if (!im.visible || Math.hypot(p.x - this.grassAt.x, p.z - this.grassAt.z) < 5) return
-    this.grassAt = { x: p.x, z: p.z }
-    const o = new THREE.Object3D(), c = new THREE.Color(), near = T.houses.filter(h => Math.hypot(h.x - p.x, h.z - p.z) < RAD + 10); let n = 0
-    for (let j = Math.floor((p.z - RAD) / S); j < (p.z + RAD) / S; j++) for (let i = Math.floor((p.x - RAD) / S); i < (p.x + RAD) / S && n < 9000; i++) {
-      const q = Math.sin(i * 127.1 + j * 311.7) * 43758.5, a = q - Math.floor(q), q2 = Math.sin(i * 269.5 + j * 183.3) * 28001.8, b = q2 - Math.floor(q2)
-      const x = (i + a) * S, z = (j + b) * S, d = Math.hypot(x - p.x, z - p.z)
-      if (d > RAD * (0.75 + a * 0.25) || (this.rest && d < 3.5)) continue
-      if (near.some(h => Math.abs(x - h.x) < h.hw + 0.35 && Math.abs(z - h.z) < h.hd + 0.35)) continue
+    const T = this.w.terrain, p = this.cam.position, max = QUALITY[this.q].grass, im = this.grass, RAD = GRASS, S = Math.sqrt((RAD * RAD * 3.14) / max) * 0.93
+    this.grassEye.value.copy(p); im.visible = p.y - T.height(p.x, p.z) < 45
+    if (!im.visible) return
+    const dist = Math.hypot(p.x - this.grassAt.x, p.z - this.grassAt.z)
+    if (!this.grassJob) { if (dist < 4) return; this.grassAt = { x: p.x, z: p.z }; this.grassJob = { j: Math.floor((p.z - RAD) / S), end: (p.z + RAD) / S, n: 0, x: p.x, z: p.z, near: T.houses.filter(h => Math.hypot(h.x - p.x, h.z - p.z) < RAD + 10) } }
+    const J = this.grassJob, c = this.gray2, M = this.grassM, rows = dist > 20 ? 1e9 : Math.ceil((RAD * 2) / S / 8)
+    for (let q = 0; q < rows && J.j < J.end; q++, J.j++) for (let i = Math.floor((J.x - RAD) / S); i < (J.x + RAD) / S && J.n < max; i++) {
+      const h1 = Math.sin(i * 127.1 + J.j * 311.7) * 43758.5, a = h1 - Math.floor(h1), h2 = Math.sin(i * 269.5 + J.j * 183.3) * 28001.8, b = h2 - Math.floor(h2)
+      const x = (i + a) * S, z = (J.j + b) * S, d = Math.hypot(x - J.x, z - J.z)
+      if (d > RAD || (this.rest && d < 3.5)) continue
+      if (J.near.some(h => Math.abs(x - h.x) < h.hw + 0.35 && Math.abs(z - h.z) < h.hd + 0.35)) continue
       const f = T.sample(T.forest, x, z), m = T.sample(T.marsh, x, z), dirt = T.sample(T.dirt, x, z)
-      if (a < dirt * 1.2 || b < f * 0.45 || Math.abs(T.pit(x, z)) > 0.04) continue
-      const h = (m > 0.4 ? 1.5 : f > 0.5 ? 0.6 : 0.95) * (0.65 + b * 0.6), y = T.height(x, z)
-      if (y < -0.5) continue
-      o.position.set(x, y, z); o.rotation.y = a * 6.28; o.scale.set(1.25, h, 1.25); o.updateMatrix(); im.setMatrixAt(n, o.matrix)
-      c.copy(P.dry).lerp(P.green, clamp(0.5 + T.noise(x / 45, z / 45, 70), 0, 1)).lerp(P.marsh, m * 0.5).lerp(P.wood, f * 0.5).multiplyScalar(1.15 + a * 0.35); im.setColorAt(n++, c)
+      if (a < dirt * 1.2 || b < f * 0.6 || Math.abs(T.pit(x, z)) > 0.04) continue
+      const y = T.height(x, z); if (y < -0.5) continue
+      const h = (m > 0.4 ? 1.45 : f > 0.5 ? 0.5 : 0.85) * (0.6 + b * 0.65) * (0.8 + 0.35 * T.noise(x / 9, z / 9, 72)), t = a * 40, w = 0.95 + b * 0.5, k = J.n * 16
+      M[k] = Math.cos(t) * w; M[k + 1] = 0; M[k + 2] = -Math.sin(t) * w; M[k + 3] = 0; M[k + 4] = 0; M[k + 5] = h; M[k + 6] = 0; M[k + 7] = 0; M[k + 8] = Math.sin(t) * w; M[k + 9] = 0; M[k + 10] = Math.cos(t) * w; M[k + 11] = 0; M[k + 12] = x; M[k + 13] = y; M[k + 14] = z; M[k + 15] = 1
+      c.copy(P.dry).lerp(P.green, smooth(-0.35, 0.45, T.noise(x / 45, z / 45, 70) + T.noise(x / 13, z / 13, 71) * 0.35)).lerp(P.marsh, m * 0.6).lerp(P.wood, f * 0.6).multiplyScalar(0.95 + a * 0.4); this.grassC.set([c.r, c.g, c.b], J.n * 3); J.n++
     }
-    im.count = n; im.instanceMatrix.needsUpdate = true; im.instanceColor!.needsUpdate = true
+    if (J.j < J.end) return
+    ;(im.instanceMatrix.array as Float32Array).set(M); (im.instanceColor!.array as Float32Array).set(this.grassC); im.count = J.n; im.instanceMatrix.needsUpdate = true; im.instanceColor!.needsUpdate = true; this.grassJob = null
   }
+  /** Grafikai fokozat váltása menet közben is. */
+  setQuality(q: Quality) { this.q = q; this.grassAt.x = 1e9; this.grassJob = null; const s = this.sun.shadow; if (s.mapSize.x !== QUALITY[q].shadow) { s.mapSize.set(QUALITY[q].shadow, QUALITY[q].shadow); s.map?.dispose(); s.map = null } s.normalBias = Math.min(0.17, 350 / QUALITY[q].shadow) }
 
   /** Napszak szerinti fények, és a drón hőképe. */
   private daylight(drone: Drone | null) {
     const d = this.w.day, a = LIGHT[d.i], b = LIGHT[d.j], k = d.k, u = (this.sky.material as THREE.ShaderMaterial).uniforms, fog = this.scene.fog as THREE.Fog
     ;(u.sun.value as THREE.Vector3).lerpVectors(a.dir, b.dir, k).normalize()
-    this.sun.color.lerpColors(a.sun, b.sun, k); this.sun.intensity = lerp(a.si, b.si, k)
-    this.hemi.color.lerpColors(a.sky, b.sky, k); this.hemi.groundColor.lerpColors(a.gnd, b.gnd, k); this.hemi.intensity = lerp(a.hi, b.hi, k)
+    this.sun.color.lerpColors(a.sun, b.sun, k); this.sun.intensity = lerp(a.si, b.si, k) * 1.18
+    this.hemi.color.lerpColors(a.sky, b.sky, k); this.hemi.groundColor.lerpColors(a.gnd, b.gnd, k); { const g = this.hemi.groundColor, m = (g.r + g.g + g.b) / 3; g.lerp(this.gray2.setScalar(m), 0.5) } this.hemi.intensity = lerp(a.hi, b.hi, k) * (0.62 + 0.4 * lerp(a.star, b.star, k))
     fog.color.lerpColors(a.fog, b.fog, k); fog.far = lerp(a.far, b.far, k); fog.near = fog.far * 0.1
     for (const n of ['zen', 'cloud', 'glow'] as const) (u[n].value as THREE.Color).lerpColors(a[n], b[n], k)
     u.star.value = lerp(a.star, b.star, k)
@@ -373,6 +406,7 @@ export class View {
       fog.color.set(0x3c3c3c); fog.near = 15; fog.far = lerp(100, 330, smooth(0.2, 0.9, d.heat)) * d.hot; u.zen.value.set(0x191919); u.cloud.value.set(0x222222); u.glow.value.set(0); u.star.value = 0
       hotMat.color.setScalar(lerp(0.13, 1.6, smooth(0.15, 0.9, d.heat)))
     }
+    WET.value += (d.rain - WET.value) * 0.01; this.skyTone.value.copy(fog.color).lerp(u.zen.value as THREE.Color, 0.35)
     u.fog.value.copy(fog.color); this.fx.mat.uniforms.fog.value.copy(fog.color)
     if (on !== this.thermal) {
       this.thermal = on
@@ -426,7 +460,7 @@ export class View {
     } else if (e.t === 'boom') {
       const { x, y, z } = e.pos
       if (!e.armed) { for (let i = 0; i < 8; i++) fx.add(x, y, z, r() * 5, r() * 4, r() * 5, 0.8, 0.15, 0.1, 0x222222, 1, 9); return }
-      for (let i = 0; i < 14; i++) fx.add(x + r(), y + r(), z + r(), r() * 9, r() * 7 + 2, r() * 9, 0.28 + Math.random() * 0.25, 1.2, 4, i % 2 ? 0xffb347 : 0xff6a1f, 1)
+      for (let i = 0; i < 14; i++) fx.add(x + r(), y + r(), z + r(), r() * 9, r() * 7 + 2, r() * 9, 0.34 + Math.random() * 0.3, 1.8, 5.5, i % 2 ? 0xffb347 : 0xff6a1f, 1)
       for (let i = 0; i < 18; i++) fx.add(x + r() * 2, y + r(), z + r() * 2, r() * 7, 2 + Math.random() * 4, r() * 7, 2 + Math.random() * 2.5, 1.6, 6.5, i % 3 ? 0x3b3630 : 0x6a5f50, 0.6)
       for (let i = 0; i < 26; i++) fx.add(x, y, z, r() * 22, 4 + Math.random() * 12, r() * 22, 1.3, 0.2, 0.12, 0x33271d, 1, 14)
       for (let i = 0; i < 44; i++) { const a = Math.random() * 6.28, s = 35 + Math.random() * 35; fx.add(x, y + 0.3, z, Math.cos(a) * s, Math.random() * 14 - 1, Math.sin(a) * s, 0.35, 0.16, 0.05, 0xffdf9a, 1, 5) } // repeszek
@@ -539,7 +573,7 @@ export class View {
     w.flags.forEach((f, i) => {
       const v = this.flags[i], k = f.up ? 1 - f.progress : f.progress
       v.cloth.visible = k > 0.02; v.cloth.position.y = f.pos.y + 1 + k * 3.4
-      ;(v.cloth.material as THREE.MeshLambertMaterial).color.set(TEAM[1 - f.home].color)
+      ;(v.cloth.material as THREE.MeshStandardMaterial).color.set(TEAM[1 - f.home].color)
       v.ring.visible = Math.hypot(f.pos.x - cam.position.x, f.pos.z - cam.position.z) < 45
     })
     for (const t of this.tracers) if (t.life > 0 && (t.life -= dt) <= 0) t.m.visible = false
@@ -547,7 +581,8 @@ export class View {
     this.smokeT -= dt
     if (this.smokeT <= 0) { this.smokeT = 0.4; for (const s of this.smokes) if (Math.hypot(s.x - cam.position.x, s.z - cam.position.z) < 420) this.fx.add(s.x + Math.random(), s.y, s.z, 1.6 + Math.random(), 3.4, 0.6, 8, 1.2, 9, 0x2f2b27, 0.42) }
     this.updateRain(dt); this.fx.update(dt)
-    for (const t of this.trees) t.m.visible = Math.hypot(t.x - cam.position.x, t.z - cam.position.z) < 560
+    const lod = this.thermal ? 0 : QUALITY[this.q].trees
+    for (const t of this.trees) { const d = Math.hypot(t.x - cam.position.x, t.z - cam.position.z), near = d < lod; t.near.visible = near; t.m.visible = !near && d < 560 }
     this.updateGrass(); if (this.thermal) this.grass.visible = false
     const s = this.sky.material as THREE.ShaderMaterial, dir = s.uniforms.sun.value as THREE.Vector3
     this.sky.position.copy(cam.position)
