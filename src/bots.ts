@@ -215,12 +215,15 @@ export class Brain {
     this.goal = null; this.route = []
     c.stance = 1
     this.turn(this.t * 0.7, 0, dt, 2)
-    if (s.droneCd <= 0 && this.wait <= 0) { c.drone = true; this.hunt = -1; this.patrol = null; this.wait = 2 + w.rand() * 4 }
+    if (s.droneCd <= 0 && this.wait <= 0) { c.drone = true; this.hunt = -1; this.patrol = null; this.wait = C.botDroneWait + w.rand() * 6 }
     return true
   }
 
   private fly(d: Drone, dt: number, sk: number) {
     const { s, w, cmd: c } = this, T = w.terrain, sd = side(s.team)
+    // hőkamera: ha gyanús mozgást lát, és a napszak engedi
+    const hint = this.hunt < 0 && w.day.heat > 0.5 && d.battery > 25 && w.soldiers.some(q => q.team !== s.team && q.alive && d.aw[q.id] > 0.3)
+    c.use = d.thermal ? !hint && d.aw.every(a => a < 0.05) : hint
     // célpontválasztás
     let t = this.hunt >= 0 ? w.soldiers[this.hunt] : null
     if (t && (!t.alive || w.time - d.seen[t.id] > 3 || Math.abs(t.pos.z) > C.zone)) { t = null; this.hunt = -1; this.aimT = 0 }

@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { C, TEAM, side, type Team } from './config.ts'
+import { C, DAY, TEAM, side, type Team } from './config.ts'
 import { clamp, dist, dist2, lerp, smooth, type V3 } from './terrain.ts'
 import { dirOf, eye, eyeH, hitBody, type Ev, type Soldier, type World } from './sim.ts'
 
@@ -13,7 +13,7 @@ export class Hud {
   private base: HTMLCanvasElement | null = null
   private hitT = 0; private hitKill = false; private hurt: { from: V3; t: number }[] = []
   private msg = ''; private msgT = 0; private noise = document.createElement('canvas'); private miniT = 0
-  private killer = ''
+  private killer = ''; private phase = 0
   constructor() {
     this.noise.width = this.noise.height = 128
     const g = this.noise.getContext('2d')!, im = g.createImageData(128, 128)
@@ -23,7 +23,7 @@ export class Hud {
   resize(w: number, h: number) { const d = Math.min(2, devicePixelRatio || 1); this.c.width = w * d; this.c.height = h * d; this.g.setTransform(d, 0, 0, d, 0, 0) }
   clear() { this.g.clearRect(0, 0, innerWidth, innerHeight) }
   bind(w: World, me: Soldier) {
-    this.w = w; this.me = me; this.hurt = []; this.hitT = 0; $('log').textContent = ''; this.base = this.drawBase()
+    this.w = w; this.me = me; this.hurt = []; this.hitT = 0; this.phase = 0; $('log').textContent = ''; this.base = this.drawBase()
     for (const [id, t] of [['sA', me.team], ['sB', 1 - me.team]] as const) { $(id).style.color = TEAM[t].css; $(id).innerHTML = '<i></i>'.repeat(C.flags); $(id).title = TEAM[t].name }
     this.say(me.role === 'inf' ? 'Juss át a halálzónán, és tűzd ki a zászlókat!' : 'Nyomd meg az F gombot a drón indításához', 6)
   }
@@ -144,7 +144,7 @@ export class Hud {
         }
         g.strokeStyle = 'rgba(244,239,223,.9)'; g.lineWidth = 2; g.beginPath(); g.moveTo(W / 2 - 26, H / 2); g.lineTo(W / 2 - 8, H / 2); g.moveTo(W / 2 + 8, H / 2); g.lineTo(W / 2 + 26, H / 2); g.moveTo(W / 2, H / 2 - 6); g.lineTo(W / 2, H / 2 + 6); g.stroke()
         const bad = Math.max(1 - d.signal, d.leafy ? 0.45 : 0, smooth(8, 0, d.battery) * 0.5)
-        this.static(W, H, 0.04 + bad * 0.75)
+        this.static(W, H, 0.04 + bad * 0.75 + (d.thermal ? (1 - w.day.heat) * 0.13 : 0))
       } else { g.fillStyle = '#14160f'; g.fillRect(0, 0, W, H); this.static(W, H, 0.35); font(24); out('Kapcsolódás a drónhoz…', W / 2, H / 2, '#f4efdf') }
     } else if (me.alive) {
       // kire mutat a célkereszt: társ vagy ellenség
@@ -168,6 +168,8 @@ export class Hud {
 
     // ---- szöveges rész ----
     const sc = w.score(), t = Math.max(0, C.matchTime - w.time); $('clock').textContent = `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`
+    const ph = w.day.k > 0.5 ? w.day.j : w.day.i; $('phase').textContent = DAY[ph].name
+    if (ph !== this.phase) { this.phase = ph; if (ph === 4) this.say('Beesteledett: nehezebb észrevenni, a hőkamera is gyenge', 4); if (ph === 0) this.say('Megvirradt', 3) }
     for (const [id, n] of [['sA', sc[me.team]], ['sB', sc[1 - me.team]]] as const) [...$(id).children].forEach((e, i) => e.classList.toggle('on', i < n))
     $('bHp').style.width = clamp(me.hp, 0, 100) + '%'; $('bHp').style.background = me.hp < 40 ? '#ff5f3c' : ''
     $('bSt').style.width = (me.stamina / C.stamina) * 100 + '%'; $('bSt').style.opacity = me.winded ? '.4' : '1'
@@ -179,6 +181,7 @@ export class Hud {
       $('oBat').textContent = `Akku ${Math.ceil((d.battery / C.battery) * 100)}%`; $('oBat').style.color = d.battery < 20 ? '#ff7a5c' : ''
       $('oSig').textContent = `Jel ${Math.round(d.signal * 100)}%`; $('oSig').style.color = d.signal < 0.6 ? '#ff7a5c' : ''
       $('oAlt').textContent = `${Math.round(d.pos.y - T.height(d.pos.x, d.pos.z))} m`; $('oSpd').textContent = `${Math.round(Math.hypot(d.vel.x, d.vel.y, d.vel.z) * 3.6)} km/h`
+      $('oHot').textContent = d.thermal ? (w.day.heat < 0.5 ? 'Hőkép: gyenge' : 'Hőkép be') : 'Hőkép [E]'; $('oHot').style.color = d.thermal ? '#ffe9a8' : '#cfc8b3'
       $('oArm').textContent = armed ? 'Éles' : 'Nem éles'; $('oArm').style.color = armed ? '#ff7a5c' : '#cfc8b3'
     }
     // figyelmeztetések

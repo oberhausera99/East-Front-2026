@@ -32,4 +32,10 @@ for (let i = 0; i < 900 && !boom; i++) {
 }
 console.log({ hits, down, boom, 'a lezuhanó drón sebzése': Math.round(100 - me.hp) })
 assert(hits === 3 && down && boom && me.hp < 100 && d.pos.y - T.height(d.pos.x, d.pos.z) < 1.5); void dirOf; void C
+// hőkamera: fűben hasaló, mozdulatlan katona; nappal gyorsan meglátja, este sokkal lassabban
+const spot10 = (t: number, hot: boolean) => { w.time = t; const q = launch(); place(me); me.stance = 2; me.speed = 0; cmds.set(me.id, { ...emptyCmd(), stance: 2 }); me.firedAt = -99; Object.assign(q.pos, { x: spot.x, z: spot.z + 5, y: me.pos.y + 45 }); q.vel.x = q.vel.y = q.vel.z = 0
+  if (hot) { cmds.set(op.id, { ...emptyCmd(), use: true }); run(3); assert(q.thermal) } cmds.set(op.id, { ...emptyCmd(), use: hot }); q.aw.fill(0); let n = 0; while (q.aw[me.id] < 1 && n < 900) { run(1); n++ } if (q.alive) w.detonate(q); return +(n / 30).toFixed(1) }
+const t = { 'dél kamera': spot10(160, false), 'dél hőkép': spot10(160, true), 'este kamera': spot10(610, false), 'este hőkép': spot10(610, true) }
+console.log('észlelésig eltelt mp (30 = nem látta meg):', t); assert(t['dél hőkép'] < t['dél kamera'] && t['este hőkép'] > t['dél hőkép'] * 3)
+op.droneCd = 0; const z = launch(); w.detonate(z); let wait = 0; while (op.droneCd > 0) { run(1); wait++ } console.log('új drón', (wait / 30).toFixed(1), 'mp múlva'); assert(wait / 30 < 5)
 console.log('rendben')

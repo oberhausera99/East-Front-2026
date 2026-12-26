@@ -6,6 +6,18 @@ import { box, cyl, droneRig, gunGeo, mat, merge, part, soldierRig, treeGeos, typ
 
 const FOG = 0xc3beae
 const col = (h: number) => new THREE.Color(h)
+/** A napszakok fényei, a config.ts DAY listájával azonos sorrendben. */
+type Light = { dir: THREE.Vector3; sun: THREE.Color; si: number; sky: THREE.Color; gnd: THREE.Color; hi: number; fog: THREE.Color; far: number; zen: THREE.Color; cloud: THREE.Color; glow: THREE.Color; star: number }
+const L = (d: number[], sun: number, si: number, sky: number, gnd: number, hi: number, fog: number, far: number, zen: number, cloud: number, glow: number, star = 0): Light =>
+  ({ dir: new THREE.Vector3(...d).normalize(), sun: col(sun), si, sky: col(sky), gnd: col(gnd), hi, fog: col(fog), far, zen: col(zen), cloud: col(cloud), glow: col(glow), star })
+const LIGHT = [
+  L([0.62, 0.3, 0.35], 0xffe0b4, 3.4, 0xd5dcdf, 0x8a7850, 2.7, 0xc8c2b4, 520, 0x8fa3b0, 0xdedad2, 0xffb070),
+  L([0.25, 0.9, 0.2], 0xfff6e2, 4.1, 0xdbe6ee, 0x95875c, 3, 0xc3ccd0, 660, 0x6d9ac0, 0xf0f0ec, 0xfff0d0),
+  L([-0.5, 0.55, 0.3], 0xffedc8, 3.9, 0xd8dfe2, 0x95845a, 2.8, 0xc9c6b6, 640, 0x7a9cb8, 0xe8e4da, 0xffdc9c),
+  L([-0.8, 0.17, 0.25], 0xff9a55, 3.5, 0xc7a9a6, 0x7a5a46, 2, 0xd39a78, 520, 0x5e6590, 0xf0a184, 0xff7a35),
+  L([-0.25, 0.55, -0.6], 0xa9c2ee, 1.9, 0x7088b0, 0x3a4152, 2.1, 0x26324a, 360, 0x121c30, 0x2c384c, 0x8fa8d8, 1),
+]
+const hotMat = new THREE.MeshBasicMaterial({ color: 0xffffff })
 const P = { dry: col(0xa3935a), green: col(0x7d8148), wood: col(0x4a4429), marsh: col(0x4b4a31), mud: col(0x5a4735), dark: col(0x382c23), rock: col(0x7a7361) }
 
 /** Lágy, színes részecskék (füst, tűz, föld). */
@@ -48,6 +60,8 @@ export class View {
   cam = new THREE.PerspectiveCamera(75, 1, 0.07, 1400)
   fx = new Particles()
   shake = 0
+  thermal = false
+  private hemi = new THREE.HemisphereLight()
   private sun = new THREE.DirectionalLight(0xffe0b4, 3.6)
   private sky: THREE.Mesh
   private rigs: Rig[] = []
@@ -67,16 +81,16 @@ export class View {
     this.w = w
     const s = this.scene, T = w.terrain
     s.fog = new THREE.Fog(FOG, 60, 620)
-    s.add(new THREE.HemisphereLight(0xd5dcdf, 0x8a7850, 2.9), this.sun, this.sun.target, this.flash, this.fx.pts)
+    s.add(this.hemi, this.sun, this.sun.target, this.flash, this.fx.pts)
     Object.assign(this.sun.shadow.camera, { left: -70, right: 70, top: 70, bottom: -70, near: 1, far: 320 })
     this.sun.castShadow = true; this.sun.shadow.mapSize.set(2048, 2048); this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.06
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(1200, 24, 14), new THREE.ShaderMaterial({
-      side: THREE.BackSide, depthWrite: false, fog: false, uniforms: { sun: { value: new THREE.Vector3(0.62, 0.3, 0.35).normalize() }, fog: { value: col(FOG) } },
+      side: THREE.BackSide, depthWrite: false, fog: false, uniforms: { sun: { value: new THREE.Vector3(0.62, 0.3, 0.35).normalize() }, fog: { value: col(FOG) }, zen: { value: col(0) }, cloud: { value: col(0) }, glow: { value: col(0) }, star: { value: 0 } },
       vertexShader: 'varying vec3 d;void main(){d=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-      fragmentShader: `varying vec3 d;uniform vec3 sun;uniform vec3 fog;
+      fragmentShader: `varying vec3 d;uniform vec3 sun;uniform vec3 fog;uniform vec3 zen;uniform vec3 cloud;uniform vec3 glow;uniform float star;
         float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5);}float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
-        void main(){vec3 v=normalize(d);float y=max(v.y,0.);vec3 c=mix(fog,vec3(.27,.36,.44),smoothstep(.02,.6,y));vec2 p=v.xz/(y+.12)*1.4;float q=n(p)*.5+n(p*2.3)*.3+n(p*5.1)*.2;
-        c=mix(c,vec3(.74,.71,.66),smoothstep(.42,.75,q)*smoothstep(.02,.22,y)*.75);float g=max(dot(v,sun),0.);c+=vec3(1.,.62,.3)*(pow(g,6.)*.22+pow(g,90.)*.6);gl_FragColor=vec4(c,1.);\n#include <colorspace_fragment>\n}`,
+        void main(){vec3 v=normalize(d);float y=max(v.y,0.);vec3 c=mix(fog,zen,smoothstep(.02,.6,y));vec2 p=v.xz/(y+.12)*1.4;float q=n(p)*.5+n(p*2.3)*.3+n(p*5.1)*.2;
+        vec3 sg=floor(v*170.);float st=step(.9972,h(sg.xy+sg.z*17.))*star*smoothstep(.05,.3,y);c+=st*vec3(.75,.8,.9)*(1.-smoothstep(.4,.6,q));c=mix(c,cloud,smoothstep(.42,.75,q)*smoothstep(.02,.22,y)*.75);float g=max(dot(v,sun),0.);c+=glow*(pow(g,6.)*.22*(1.-star*.8)+pow(g,90.)*.6+star*smoothstep(.9993,.9997,g));gl_FragColor=vec4(c,1.);\n#include <colorspace_fragment>\n}`,
     }))
     this.sky.frustumCulled = false; s.add(this.sky)
     this.ground(T); this.water(); this.forest(T); this.props(T)
@@ -230,6 +244,32 @@ export class View {
     im.count = n; im.instanceMatrix.needsUpdate = true; im.instanceColor!.needsUpdate = true
   }
 
+  /** Napszak szerinti fények, és a drón hőképe. */
+  private daylight(drone: Drone | null) {
+    const d = this.w.day, a = LIGHT[d.i], b = LIGHT[d.j], k = d.k, u = (this.sky.material as THREE.ShaderMaterial).uniforms, fog = this.scene.fog as THREE.Fog
+    ;(u.sun.value as THREE.Vector3).lerpVectors(a.dir, b.dir, k).normalize()
+    this.sun.color.lerpColors(a.sun, b.sun, k); this.sun.intensity = lerp(a.si, b.si, k)
+    this.hemi.color.lerpColors(a.sky, b.sky, k); this.hemi.groundColor.lerpColors(a.gnd, b.gnd, k); this.hemi.intensity = lerp(a.hi, b.hi, k)
+    fog.color.lerpColors(a.fog, b.fog, k); fog.far = lerp(a.far, b.far, k); fog.near = fog.far * 0.1
+    for (const n of ['zen', 'cloud', 'glow'] as const) (u[n].value as THREE.Color).lerpColors(a[n], b[n], k)
+    u.star.value = lerp(a.star, b.star, k)
+    const on = !!drone?.thermal
+    if (on) {
+      // egyenletes, szürke háttér; a testek annyira ütnek el tőle, amennyire a napszak engedi
+      this.sun.intensity = 0.7; this.hemi.color.set(0x8a8a8a); this.hemi.groundColor.set(0x777777); this.hemi.intensity = 2.1
+      fog.color.set(0x3c3c3c); fog.near = 15; fog.far = lerp(100, 330, smooth(0.2, 0.9, d.heat)); u.zen.value.set(0x191919); u.cloud.value.set(0x222222); u.glow.value.set(0); u.star.value = 0
+      hotMat.color.setScalar(lerp(0.13, 1.6, smooth(0.15, 0.9, d.heat)))
+    }
+    u.fog.value.copy(fog.color); this.fx.mat.uniforms.fog.value.copy(fog.color)
+    if (on !== this.thermal) {
+      this.thermal = on
+      document.getElementById('gl')!.style.filter = on ? 'grayscale(1) contrast(1.25)' : ''
+      if (!on) for (const r of this.rigs) this.paint(r, mat)
+    }
+    if (on) this.w.soldiers.forEach((s, i) => this.paint(this.rigs[i], s.alive ? hotMat : mat))
+  }
+  private paint(r: Rig, m: THREE.Material) { if (r.root.userData.m !== m) { r.root.userData.m = m; r.root.traverse(o => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).material = m }) } }
+
   /** A szimuláció eseményeinek látványa. */
   event(e: Ev, me: Soldier | null) {
     const fx = this.fx, r = () => Math.random() - 0.5
@@ -239,6 +279,7 @@ export class View {
       if (a.distanceTo(this.cam.position) < 500) {
         const t = this.tracers[this.ti = (this.ti + 1) % this.tracers.length]
         t.m.position.copy(a); t.m.lookAt(b); t.m.scale.set(1, 1, Math.min(a.distanceTo(b), 60)); t.m.visible = true; t.life = 0.055
+        if (this.flash.intensity < 25 && a.distanceTo(this.cam.position) < 90) { this.flash.position.copy(a); this.flash.intensity = 25 }
         if (!mine) fx.add(a.x, a.y, a.z, 0, 0, 0, 0.07, 0.6, 0.35, 0xffc860, 1)
         if (e.hit) { fx.add(b.x, b.y, b.z, r(), 1.5, r(), 0.6, 0.15, 0.9, 0x8b7a60, 0.7); fx.add(b.x, b.y, b.z, r() * 4, 3, r() * 4, 0.5, 0.08, 0.05, 0x4a3b2c, 1, 9) }
       }
@@ -260,6 +301,7 @@ export class View {
     const w = this.w, T = w.terrain, cam = this.cam
     this.time.value += dt
     const drone: Drone | null = me?.alive ? me.drone : null
+    this.daylight(drone)
     let fov = 74
     if (me) {
       const r = this.rigs[me.id]
@@ -341,7 +383,7 @@ export class View {
     if (this.smokeT <= 0) { this.smokeT = 0.4; for (const s of this.smokes) if (Math.hypot(s.x - cam.position.x, s.z - cam.position.z) < 420) this.fx.add(s.x + Math.random(), s.y, s.z, 1.6 + Math.random(), 3.4, 0.6, 8, 1.2, 9, 0x2f2b27, 0.42) }
     this.fx.update(dt)
     for (const t of this.trees) t.m.visible = Math.hypot(t.x - cam.position.x, t.z - cam.position.z) < 560
-    this.updateGrass()
+    this.updateGrass(); if (this.thermal) this.grass.visible = false
     const s = this.sky.material as THREE.ShaderMaterial, dir = s.uniforms.sun.value as THREE.Vector3
     this.sky.position.copy(cam.position)
     // az árnyék a kamera körül; lépésekben mozog, hogy ne vibráljon
@@ -350,6 +392,7 @@ export class View {
     this.sun.target.position.set(cx, T.height(cx, cz), cz); this.sun.position.copy(this.sun.target.position).addScaledVector(dir, 160)
   }
   dispose() {
+    document.getElementById('gl')!.style.filter = ''
     this.scene.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh || (o as THREE.Points).isPoints) { if (!this.rigs.some(r => r.root === o.parent)) m.geometry?.dispose(); (m as unknown as THREE.InstancedMesh).isInstancedMesh && (m as unknown as THREE.InstancedMesh).dispose() } })
     this.scene.clear(); this.sun.dispose()
   }

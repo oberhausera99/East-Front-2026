@@ -52,7 +52,7 @@ for (const id of ['team', 'role', 'diff'] as const) $(id).addEventListener('clic
   if (id === 'team') pick.team = Number(v) as Team; else if (id === 'role') pick.role = v as Role; else pick.diff = Number(v)
 })
 $('keys').innerHTML = [['', 'Gyalogos'], ['WASD, egér', 'mozgás, nézelődés'], ['Bal / jobb gomb', 'lövés / célzás'], ['Shift', 'futás'], [desktop ? 'Ctrl nyomva' : 'C', 'guggolás, kisebb visszarúgással'], ['X', 'hasalás, a legkisebb visszarúgással'], ['Szóköz', 'ugrás, felállás'], ['E nyomva', 'zászló kitűzése vagy levétele'], ['R', 'tárazás'],
-  ['', 'Drónkezelő'], ['F', 'drón indítása, kilépés gyalogos módba'], ['W, egér', 'repülés arra, amerre nézel'], [desktop ? 'Szóköz / Ctrl' : 'Szóköz / C', 'emelkedés / süllyedés'], ['Shift', 'turbó, jobban meríti az akkut'], ['Bal gomb', 'robbantás'],
+  ['', 'Drónkezelő'], ['F', 'drón indítása, kilépés gyalogos módba'], ['W, egér', 'repülés arra, amerre nézel'], [desktop ? 'Szóköz / Ctrl' : 'Szóköz / C', 'emelkedés / süllyedés'], ['Shift', 'turbó, jobban meríti az akkut'], ['Bal gomb', 'robbantás'], ['E', 'hőkamera ki és be, jobban meríti az akkut'],
   ['', 'Általános'], ['M / Tab', 'térkép / eredmények'], ['N', 'hang ki és be'], ['Esc', 'szünet'], ...(desktop ? [['F11', 'teljes képernyő']] : [])].map(([a, b]) => (a ? `<b>${a}</b><span>${b}</span>` : `<h3>${b}</h3>`)).join('')
 if (matchMedia('(pointer: coarse)').matches) { input.setupTouch($('touch')); document.body.classList.add('touch') }
 
@@ -96,7 +96,7 @@ let last = performance.now(), slow = 0, scoreShown = false
 const cmds = new Map<number, Cmd>()
 function frame(now: number) {
   requestAnimationFrame(frame)
-  const raw = (now - last) / 1000, dt = Math.min(0.05, raw); last = now
+  const raw = Math.max(0, now - last) / 1000, dt = Math.min(0.05, raw); last = now
   if (state === 'menu' || state === 'play') {
     // ha lassú a gép, csökkentjük a felbontást
     if (document.visibilityState === 'visible' && raw < 0.5) { slow = raw > 0.03 ? slow + 1 : Math.max(0, slow - 1); if (slow > 70 && ratio > 0.65) { ratio *= 0.8; slow = 0; resize() } else if (slow > 70 && renderer.shadowMap.enabled) { renderer.shadowMap.enabled = false; view.scene.traverse(o => { const m = (o as THREE.Mesh).material as THREE.Material; if (m) m.needsUpdate = true }) } }

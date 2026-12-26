@@ -1,4 +1,4 @@
-import { C, side, type Team } from './config.ts'
+import { C, DAY, DAY_LEN, THERMAL, side, type Team } from './config.ts'
 import { Terrain, clamp, dist, dist2, lerp, rng, smooth, v3, type V3 } from './terrain.ts'
 import { Brain } from './bots.ts'
 
@@ -8,6 +8,11 @@ export type Cmd = {
   fire: boolean; ads: boolean; sprint: boolean; jump: boolean; use: boolean; reload: boolean
   stance: 0 | 1 | 2; drone: boolean
 }
+/** Hol tartunk a napban: i -> j napszak között k (0..1) arányban. */
+export function dayAt(time: number) {
+  const p = Math.max(0, time) / DAY_LEN, i = Math.floor(p) % DAY.length, j = (i + 1) % DAY.length, k = smooth(0.65, 1, p % 1)
+  return { i, j, k, eyes: lerp(DAY[i].eyes, DAY[j].eyes, k), heat: lerp(DAY[i].heat, DAY[j].heat, k) }
+}
 export const emptyCmd = (): Cmd => ({ mx: 0, mz: 0, up: 0, yaw: 0, pitch: 0, fire: false, ads: false, sprint: false, jump: false, use: false, reload: false, stance: 0, drone: false })
 
 export type Role = 'inf' | 'op'
@@ -16,13 +21,13 @@ export type Soldier = {
   pos: V3; vy: number; ground: boolean; yaw: number; pitch: number; stance: 0 | 1 | 2; speed: number
   hp: number; alive: boolean; respawn: number; shield: number; hurtAt: number
   ammo: number; reload: number; fireCd: number; firedAt: number; stamina: number; winded: boolean; bloom: number
-  mode: 'foot' | 'drone'; goggles: number; drone: Drone | null; droneCd: number; droneKey: boolean
+  mode: 'foot' | 'drone'; goggles: number; drone: Drone | null; droneCd: number; droneKey: boolean; useKey: boolean
   use: number; useFlag: number; kills: number; deaths: number; flags: number; droneKills: number
   exposure: number; aw: Float32Array; seen: Float32Array; brain: Brain; step: number
 }
 export type Drone = {
   id: number; team: Team; owner: Soldier; pos: V3; vel: V3; yaw: number; pitch: number
-  hp: number; battery: number; signal: number; alive: boolean; aw: Float32Array; seen: Float32Array; tick: number; leafy: boolean; falling: boolean
+  hp: number; battery: number; signal: number; alive: boolean; aw: Float32Array; seen: Float32Array; tick: number; leafy: boolean; falling: boolean; thermal: boolean
 }
 export type Flag = { idx: number; home: Team; pos: V3; up: boolean; progress: number; by: number }
 export type Ev =
@@ -50,6 +55,7 @@ const mid = (s: Soldier): V3 => ({ x: s.pos.x, y: s.pos.y + eyeH[s.stance] * 0.7
 export class World {
   terrain: Terrain
   time = 0
+  day = dayAt(0)
   soldiers: Soldier[] = []
   drones: Drone[] = []
   flags: Flag[] = []
@@ -79,7 +85,7 @@ export class World {
       const s = {
         id, team, role, nextRole: role, name: NAMES[id % NAMES.length], human: false, pos: v3(), vy: 0, ground: true, yaw: 0, pitch: 0, stance: 0, speed: 0,
         hp: 0, alive: false, respawn: 0, shield: 0, hurtAt: -99, ammo: C.mag, reload: 0, fireCd: 0, firedAt: -99, stamina: C.stamina, winded: false, bloom: 0,
-        mode: 'foot', goggles: 0, drone: null, droneCd: 0, droneKey: false, use: 0, useFlag: -1, kills: 0, deaths: 0, flags: 0, droneKills: 0, exposure: 0,
+        mode: 'foot', goggles: 0, drone: null, droneCd: 0, droneKey: false, useKey: false, use: 0, useFlag: -1, kills: 0, deaths: 0, flags: 0, droneKills: 0, exposure: 0,
         aw: new Float32Array(n), seen: new Float32Array(n).fill(-99), step: 0,
       } as unknown as Soldier
       s.brain = new Brain(this, s)
@@ -133,13 +139,19 @@ export class World {
     let v = lerp(open, [0.45, 0.27, 0.12][st], f)
     v = lerp(v, [0.75, 0.38, 0.17][st], m)
     v *= s.speed < 0.3 ? 0.5 : s.speed < 2.4 ? 0.8 : s.speed < 4.5 ? 1 : 1.6
+    v *= this.day.eyes
     if (this.time - s.firedAt < 1.5) v += 0.9
     return v
   }
+  /** Mennyire világít a hőkamerán: a fű és a terepszín nem rejt, a mozdulatlanság sem, csak a lomb és a domborzat. */
+  heat(s: Soldier) {
+    const T = this.terrain
+    return [1.5, 1.25, 1][s.stance] * lerp(1, 0.65, T.sample(T.forest, s.pos.x, s.pos.z)) * this.day.heat
+  }
 
   /** Egy megfigyelő (katona vagy drón) észlelésének frissítése. */
-  private observe(o: { aw: Float32Array; seen: Float32Array }, from: V3, team: Team, air: boolean, yaw: number, dt: number) {
-    const range = air ? C.airView : C.groundView
+  private observe(o: { aw: Float32Array; seen: Float32Array }, from: V3, team: Team, air: boolean, yaw: number, dt: number, thermal = false) {
+    const range = thermal ? THERMAL.view : air ? C.airView : C.groundView
     for (const s of this.soldiers) {
       if (s.team === team) continue
       let rate = 0
@@ -150,7 +162,7 @@ export class World {
           const see = this.terrain.sight(from, mid(s))
           if (see > 0.02) {
             const k = air ? C.airSense : 1.6
-            rate = near ? 4 : this.visibility(s) * Math.sqrt(see) * Math.pow(1 - d / range, 1.1) * 2.3 * k
+            rate = near ? 4 : (thermal ? this.heat(s) : this.visibility(s)) * Math.sqrt(see) * Math.pow(1 - d / range, 1.1) * 2.3 * k
           }
         }
       }
@@ -165,7 +177,7 @@ export class World {
   private tick = 0
   step(dt: number, humans: Map<number, Cmd>) {
     if (this.winner !== null) return
-    this.time += dt; this.tick++
+    this.time += dt; this.tick++; this.day = dayAt(this.time)
     const live = this.time
     for (const s of this.soldiers) {
       if (!s.alive) {
@@ -179,7 +191,7 @@ export class World {
       if ((this.tick + s.id) % 8 === 0 && s.alive && s.mode === 'foot' && !s.human) this.observe(s, eye(s), s.team, false, s.yaw, dt * 8)
     }
     for (const d of this.drones) if (d.falling) this.fall(d, dt)
-    for (const d of this.drones) if (d.alive && !d.falling && (this.tick + d.id) % 6 === 0) this.observe(d, d.pos, d.team, true, 0, dt * 6)
+    for (const d of this.drones) if (d.alive && !d.falling && (this.tick + d.id) % 6 === 0) this.observe(d, d.pos, d.team, true, 0, dt * 6, d.thermal)
     this.drones = this.drones.filter(d => d.alive)
     for (const f of this.flags) if (f.by >= 0) {
       const s = this.soldiers[f.by]
@@ -335,7 +347,7 @@ export class World {
       const n = this.soldiers.length
       s.drone = {
         id: ++this.droneId, team: s.team, owner: s, pos: v3(s.pos.x, s.pos.y + 5, s.pos.z), vel: v3(0, 6, 0), yaw: s.yaw, pitch: 0, hp: C.droneHp, battery: C.battery,
-        signal: 1, alive: true, aw: new Float32Array(n), seen: new Float32Array(n).fill(-99), tick: 0, leafy: false, falling: false,
+        signal: 1, alive: true, aw: new Float32Array(n), seen: new Float32Array(n).fill(-99), tick: 0, leafy: false, falling: false, thermal: false,
       }
       this.drones.push(s.drone)
       this.events.push({ t: 'launch', who: s })
@@ -350,7 +362,9 @@ export class World {
     const l = Math.hypot(x, y, z); if (l > 1) { x /= l; y /= l; z /= l }
     const a = Math.min(1, dt * C.droneAccel * (d.leafy ? 3 : 1))
     d.vel.x += (x * cap - d.vel.x) * a; d.vel.y += (y * cap - d.vel.y) * a; d.vel.z += (z * cap - d.vel.z) * a
-    d.battery -= dt * (c.sprint ? 1.8 : 1)
+    if (c.use && !s.useKey) d.thermal = !d.thermal
+    s.useKey = c.use
+    d.battery -= dt * (c.sprint ? 1.8 : 1) * (d.thermal ? THERMAL.drain : 1)
     const v = Math.hypot(d.vel.x, d.vel.y, d.vel.z), step = v * dt
     let crash = false
     if (step > 1e-4) {
