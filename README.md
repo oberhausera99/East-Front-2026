@@ -1,0 +1,28 @@
+# Halálzóna (East Front 2026)
+
+Belső nézetes 3D háborús játék böngészőben. Két csapat próbál átjutni a másik drónokkal ellenőrzött halálzónáján,
+hogy az ellenséges hátországban egyszerre mind az öt zászlóját kitűzze. Jelenleg egyjátékos, botokkal (10 a 10 ellen).
+
+## Futtatás
+
+```bash
+npm install
+npm run dev      # fejlesztői szerver
+npm run build    # egyetlen önálló fájl: dist/index.html
+npm run sim      # bot–bot meccsek grafika nélkül (npm run sim -- <meccsek> <kezdő seed>)
+```
+
+`test/shots.cjs` és `test/closeup.cjs` Playwrighttal ellenőrzi a lefordított játékot, és képernyőképeket ment.
+
+## Felépítés
+
+| Fájl | Feladat |
+|---|---|
+| `src/config.ts` | Minden hangolható érték: távolságok, sebességek, sebzés, észlelés, létszám |
+| `src/terrain.ts` | Véletlen, középpontosan szimmetrikus terep, fák, épületek, sugárkövetés |
+| `src/sim.ts` | A játékszabályok; nem függ a böngészőtől, így szerveren is futtatható |
+| `src/bots.ts` | Gyalogos- és drónkezelő botok, útkeresés |
+| `src/view.ts`, `src/models.ts` | Three.js megjelenítés |
+| `src/hud.ts`, `src/input.ts`, `src/audio.ts`, `src/main.ts` | Kijelzők, irányítás, hang, menü és játékciklus |
+
+A játékosok és a botok ugyanazon a `Cmd` típuson keresztül irányítanak: többjátékos módban ezt kell majd a hálózaton átküldeni.

@@ -1,0 +1,120 @@
+import './style.css'
+import * as THREE from 'three'
+import { C, TEAM, type Team } from './config.ts'
+import { World, type Cmd, type Role, type Soldier } from './sim.ts'
+import { View } from './view.ts'
+import { Hud, $ } from './hud.ts'
+import { Input } from './input.ts'
+import { Sound } from './audio.ts'
+
+const gl = $<HTMLCanvasElement>('gl')
+const renderer = new THREE.WebGLRenderer({ canvas: gl, antialias: true, powerPreference: 'high-performance' })
+renderer.shadowMap.enabled = true
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.15
+let ratio = Math.min(devicePixelRatio || 1, 1.75)
+const hud = new Hud(), input = new Input(gl), sound = new Sound()
+
+let world = new World(newSeed()), view = new View(world), me: Soldier | null = null
+let state: 'menu' | 'play' | 'pause' | 'end' = 'menu', menuT = 0
+const pick = { team: 0 as Team, role: 'inf' as Role, diff: 1 }
+let wasFlying = false, footLook = { yaw: 0, pitch: 0 }, mapOpen = false
+
+function newSeed() { return Math.floor(Math.random() * 1e6) }
+function resize() {
+  renderer.setPixelRatio(ratio); renderer.setSize(innerWidth, innerHeight, false)
+  view.cam.aspect = innerWidth / innerHeight; view.cam.updateProjectionMatrix(); view.fx.mat.uniforms.h.value = innerHeight * ratio; hud.resize(innerWidth, innerHeight)
+}
+addEventListener('resize', resize)
+
+// ---- menü ----
+for (const id of ['team', 'role', 'diff'] as const) $(id).addEventListener('click', e => {
+  const b = (e.target as HTMLElement).closest('button'); if (!b) return
+  for (const q of $(id).querySelectorAll('button')) q.setAttribute('aria-pressed', String(q === b))
+  const v = b.dataset.v!
+  if (id === 'team') pick.team = Number(v) as Team; else if (id === 'role') pick.role = v as Role; else pick.diff = Number(v)
+})
+$('keys').innerHTML = [['', 'Gyalogos'], ['WASD, egér', 'mozgás, nézelődés'], ['Bal / jobb gomb', 'lövés / célzás'], ['Shift', 'futás'], ['C / X', 'guggolás / hasalás'], ['Szóköz', 'ugrás, felállás'], ['E nyomva', 'zászló kitűzése vagy levétele'], ['R', 'tárazás'],
+  ['', 'Drónkezelő'], ['F', 'drón indítása, kilépés gyalogos módba'], ['W, egér', 'repülés arra, amerre nézel'], ['Szóköz / C', 'emelkedés / süllyedés'], ['Shift', 'turbó, jobban meríti az akkut'], ['Bal gomb', 'robbantás'],
+  ['', 'Általános'], ['M / Tab', 'térkép / eredmények'], ['N', 'hang ki és be'], ['Esc', 'szünet']].map(([a, b]) => (a ? `<b>${a}</b><span>${b}</span>` : `<h3>${b}</h3>`)).join('')
+if (matchMedia('(pointer: coarse)').matches) { input.setupTouch($('touch')); document.body.classList.add('touch') }
+
+$('go').addEventListener('click', () => {
+  sound.start(); void input.grab()
+  $('load').hidden = false; $('menu').hidden = true
+  setTimeout(() => {
+    view.dispose()
+    const skill: [number, number] = [1, 1]; skill[1 - pick.team] = pick.diff
+    world = new World(newSeed(), skill); view = new View(world)
+    me = world.join(pick.team, pick.role); world.events.length = 0
+    hud.bind(world, me); input.clear(); input.stance = 0; input.yaw = me.yaw; input.pitch = 0; wasFlying = false
+    resize(); $('load').hidden = true; $('hud').hidden = false; play()
+  }, 60)
+})
+function play() {
+  state = 'play'; input.active = true; $('modal').hidden = true; $('touch').hidden = !input.touch; sound.pause(false)
+  // Ha a kurzor zárolása közben megszakadt, szünettel kezdünk.
+  if (!input.touch) setTimeout(() => { if (state === 'play' && !input.locked) input.free = true }, 600)
+}
+function modal(title: string, text: string, go: string) {
+  $('mT').textContent = title; $('mS').textContent = text; $('mGo').textContent = go; $('mB').innerHTML = hud.table(); $('modal').hidden = false; $('touch').hidden = true; toggleMap(false); input.release()
+}
+function pause() { if (state !== 'play') return; state = 'pause'; sound.pause(true); modal('Szünet', 'A csata megállt.', 'Folytatás') }
+function toMenu() { me = null; state = 'menu'; sound.pause(false); $('modal').hidden = true; $('hud').hidden = true; $('feed').hidden = true; $('menu').hidden = false; hud.clear() }
+function toggleMap(v: boolean) { mapOpen = v; $('map').hidden = !v }
+$('mGo').addEventListener('click', () => { if (state === 'pause') { void input.grab(); play() } else { toMenu(); $('go').click() } })
+$('mQuit').addEventListener('click', toMenu)
+input.onLost = pause
+input.onKey = c => {
+  if (c === 'Escape' || c === 'KeyP') { if (mapOpen) toggleMap(false); else pause() }
+  if (c === 'KeyM') toggleMap(!mapOpen)
+  if (c === 'KeyN') sound.mute()
+  if (me && !me.alive && (c === 'Digit1' || c === 'Digit2')) world.setRole(me, c === 'Digit1' ? 'inf' : 'op')
+}
+$('map').addEventListener('pointerdown', () => toggleMap(false))
+$('dead').addEventListener('pointerdown', e => { e.stopPropagation(); const r = (e.target as HTMLElement).closest<HTMLElement>('button')?.dataset.r; if (r && me && !me.alive) world.setRole(me, r as Role) })
+
+// ---- fő ciklus ----
+let last = performance.now(), slow = 0, scoreShown = false
+const cmds = new Map<number, Cmd>()
+function frame(now: number) {
+  requestAnimationFrame(frame)
+  const raw = (now - last) / 1000, dt = Math.min(0.05, raw); last = now
+  if (state === 'menu' || state === 'play') {
+    // ha lassú a gép, csökkentjük a felbontást
+    if (document.visibilityState === 'visible' && raw < 0.5) { slow = raw > 0.03 ? slow + 1 : Math.max(0, slow - 1); if (slow > 70 && ratio > 0.65) { ratio *= 0.8; slow = 0; resize() } else if (slow > 70 && renderer.shadowMap.enabled) { renderer.shadowMap.enabled = false; view.scene.traverse(o => { const m = (o as THREE.Mesh).material as THREE.Material; if (m) m.needsUpdate = true }) } }
+    if (state === 'menu') menuT += dt
+    if (me) {
+      const flying = me.mode === 'drone' && me.alive
+      if (flying && !wasFlying) { footLook = { yaw: input.yaw, pitch: input.pitch }; hud.say('', 0) }
+      if (!flying && wasFlying) { input.yaw = footLook.yaw; input.pitch = footLook.pitch; input.stance = 1; input.fire = false }
+      wasFlying = flying; input.flying = flying; input.sens = !flying && input.cmd().ads ? 0.55 : 1
+      const c = input.cmd()
+      cmds.set(me.id, c)
+      if (!me.alive && me.respawn <= 0) { world.spawn(me); input.yaw = me.yaw; input.pitch = 0; input.stance = 0; hud.say(me.role === 'inf' ? 'Vissza a frontvonalra' : 'Nyomd meg az F gombot a drón indításához', 3) }
+    }
+    if (world.winner !== null && state === 'menu') { view.dispose(); world = new World(newSeed()); view = new View(world); resize() }
+    world.step(dt, cmds)
+    const ear = view.cam.position, yaw = view.cam.rotation.y
+    for (const e of world.events) {
+      view.event(e, me)
+      if (me) { sound.event(e, me, ear, yaw); hud.event(e) }
+      if (e.t === 'shot' && e.who === me) { const k = [0.0085, 0.006, 0.0032][me.stance] * (input.cmd().ads ? 0.75 : 1); input.pitch += k; input.yaw += (Math.random() - 0.5) * k * 1.5 }
+    }
+    world.events.length = 0
+    view.update(dt, me, !!me && !!cmds.get(me.id)?.ads, menuT)
+    if (me) {
+      sound.update(world, me, ear, yaw); hud.update(dt, view.cam)
+      if (mapOpen) hud.bigMap()
+      const tab = input.keys.has('Tab')
+      if (tab !== scoreShown) { scoreShown = tab; if (tab) { $('map').hidden = true; $('alert').textContent = '' } $('modal').hidden = !tab; $('mT').textContent = 'Állás'; $('mS').textContent = ''; $('mB').innerHTML = hud.table(); document.querySelector<HTMLElement>('.btns')!.hidden = tab }
+      if (world.winner !== null) {
+        const v = world.winner, s = world.score(); state = 'end'; scoreShown = false; document.querySelector<HTMLElement>('.btns')!.hidden = false
+        modal(v === -1 ? 'Döntetlen' : v === me.team ? 'Győzelem' : 'Vereség', v === -1 ? `Az idő lejárt, az állás ${s[0]}–${s[1]}.` : `${TEAM[v].name} csapat: ${s[v]} zászló, ellenfél: ${s[1 - v]}.${s[v] === C.flags ? '' : ' Az idő lejárt.'}`, 'Új meccs')
+        sound.pause(true)
+      }
+    }
+    renderer.render(view.scene, view.cam)
+  }
+}
+resize(); requestAnimationFrame(frame)
+Object.assign(window, { halalzona: { get world() { return world }, get me() { return me }, get view() { return view }, input } })

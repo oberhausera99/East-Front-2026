@@ -1,0 +1,354 @@
+import * as THREE from 'three'
+import { C, TEAM } from './config.ts'
+import { clamp, lerp, rng, smooth, type Terrain, type V3 } from './terrain.ts'
+import { angDiff, eyeH, type Drone, type Ev, type Soldier, type World } from './sim.ts'
+import { box, cyl, droneRig, gunGeo, mat, merge, part, soldierRig, treeGeos, type DroneRig, type Rig } from './models.ts'
+
+const FOG = 0xc3beae
+const col = (h: number) => new THREE.Color(h)
+const P = { dry: col(0xa3935a), green: col(0x7d8148), wood: col(0x4a4429), marsh: col(0x4b4a31), mud: col(0x5a4735), dark: col(0x382c23), rock: col(0x7a7361) }
+
+/** Lágy, színes részecskék (füst, tűz, föld). */
+class Particles {
+  N = 1400
+  pos = new Float32Array(this.N * 3); col = new Float32Array(this.N * 4); size = new Float32Array(this.N)
+  d: { v: V3; life: number; max: number; s0: number; s1: number; g: number; c: THREE.Color; a: number }[] = []
+  i = 0; pts: THREE.Points; geo = new THREE.BufferGeometry(); mat: THREE.ShaderMaterial
+  constructor() {
+    for (let i = 0; i < this.N; i++) this.d.push({ v: { x: 0, y: 0, z: 0 }, life: 0, max: 1, s0: 0, s1: 0, g: 0, c: new THREE.Color(), a: 0 })
+    this.geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3)); this.geo.setAttribute('aCol', new THREE.BufferAttribute(this.col, 4)); this.geo.setAttribute('aSize', new THREE.BufferAttribute(this.size, 1))
+    this.mat = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, uniforms: { h: { value: 800 }, fog: { value: col(FOG) } },
+      vertexShader: 'attribute vec4 aCol;attribute float aSize;varying vec4 vC;varying float vF;uniform float h;void main(){vC=aCol;vec4 p=modelViewMatrix*vec4(position,1.);vF=smoothstep(150.,620.,-p.z);gl_Position=projectionMatrix*p;gl_PointSize=min(600.,aSize*h*projectionMatrix[1][1]*.5/max(.1,-p.z));}',
+      fragmentShader: 'varying vec4 vC;varying float vF;uniform vec3 fog;void main(){float d=length(gl_PointCoord-.5)*2.;float a=vC.a*smoothstep(1.,.25,d);if(a<.004)discard;gl_FragColor=vec4(mix(vC.rgb,fog,vF),a);\n#include <colorspace_fragment>\n}',
+    })
+    this.pts = new THREE.Points(this.geo, this.mat); this.pts.frustumCulled = false
+  }
+  add(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, s0: number, s1: number, c: number, a = 1, g = 0) {
+    const i = this.i = (this.i + 1) % this.N, d = this.d[i]
+    this.pos.set([x, y, z], i * 3); d.v.x = vx; d.v.y = vy; d.v.z = vz; d.life = d.max = life; d.s0 = s0; d.s1 = s1; d.c.set(c); d.a = a; d.g = g
+  }
+  update(dt: number) {
+    for (let i = 0; i < this.N; i++) {
+      const d = this.d[i]
+      if (d.life <= 0) { this.size[i] = 0; this.col[i * 4 + 3] = 0; continue }
+      d.life -= dt; d.v.y -= d.g * dt
+      const k = 1 - Math.max(0, d.life / d.max), drag = 1 - Math.min(1, dt * (d.g ? 0.2 : 1.6))
+      d.v.x *= drag; d.v.z *= drag; if (!d.g) d.v.y *= drag
+      this.pos[i * 3] += d.v.x * dt; this.pos[i * 3 + 1] += d.v.y * dt; this.pos[i * 3 + 2] += d.v.z * dt
+      this.size[i] = lerp(d.s0, d.s1, Math.sqrt(k)); this.col.set([d.c.r, d.c.g, d.c.b, d.a * (1 - k) * Math.min(1, k * 12 + 0.3)], i * 4)
+    }
+    for (const n of ['position', 'aCol', 'aSize']) this.geo.attributes[n].needsUpdate = true
+  }
+}
+
+export class View {
+  w: World
+  scene = new THREE.Scene()
+  cam = new THREE.PerspectiveCamera(75, 1, 0.07, 1400)
+  fx = new Particles()
+  shake = 0
+  private sun = new THREE.DirectionalLight(0xffe0b4, 3.6)
+  private sky: THREE.Mesh
+  private rigs: Rig[] = []
+  private drones = new Map<number, DroneRig>()
+  private flags: { cloth: THREE.Mesh; ring: THREE.Mesh }[] = []
+  private trees: { m: THREE.InstancedMesh; x: number; z: number }[] = []
+  private grass: THREE.InstancedMesh; private grassAt = { x: 1e9, z: 1e9 }
+  private time = { value: 0 }
+  private smokes: V3[] = []; private smokeT = 0
+  private tracers: { m: THREE.Mesh; life: number }[] = []; private ti = 0
+  private flash = new THREE.PointLight(0xffb060, 0, 60, 1.6)
+  private gun = new THREE.Group(); private muzzle: THREE.Mesh; private kick = 0; private bobT = 0
+  private eyeY = 1.65; private ads = 0
+  private pop: Float32Array
+
+  constructor(w: World) {
+    this.w = w
+    const s = this.scene, T = w.terrain
+    s.fog = new THREE.Fog(FOG, 60, 620)
+    s.add(new THREE.HemisphereLight(0xd5dcdf, 0x8a7850, 2.9), this.sun, this.sun.target, this.flash, this.fx.pts)
+    Object.assign(this.sun.shadow.camera, { left: -70, right: 70, top: 70, bottom: -70, near: 1, far: 320 })
+    this.sun.castShadow = true; this.sun.shadow.mapSize.set(2048, 2048); this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.06
+    this.sky = new THREE.Mesh(new THREE.SphereGeometry(1200, 24, 14), new THREE.ShaderMaterial({
+      side: THREE.BackSide, depthWrite: false, fog: false, uniforms: { sun: { value: new THREE.Vector3(0.62, 0.3, 0.35).normalize() }, fog: { value: col(FOG) } },
+      vertexShader: 'varying vec3 d;void main(){d=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+      fragmentShader: `varying vec3 d;uniform vec3 sun;uniform vec3 fog;
+        float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5);}float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
+        void main(){vec3 v=normalize(d);float y=max(v.y,0.);vec3 c=mix(fog,vec3(.27,.36,.44),smoothstep(.02,.6,y));vec2 p=v.xz/(y+.12)*1.4;float q=n(p)*.5+n(p*2.3)*.3+n(p*5.1)*.2;
+        c=mix(c,vec3(.74,.71,.66),smoothstep(.42,.75,q)*smoothstep(.02,.22,y)*.75);float g=max(dot(v,sun),0.);c+=vec3(1.,.62,.3)*(pow(g,6.)*.22+pow(g,90.)*.6);gl_FragColor=vec4(c,1.);\n#include <colorspace_fragment>\n}`,
+    }))
+    this.sky.frustumCulled = false; s.add(this.sky)
+    this.ground(T); this.water(); this.forest(T); this.props(T)
+    this.grass = this.makeGrass()
+    for (const q of w.soldiers) this.rigs.push(this.newRig(q))
+    this.pop = new Float32Array(w.soldiers.length)
+    for (const f of w.flags) this.flags.push(this.flag(f.pos))
+    const tg = new THREE.BoxGeometry(0.035, 0.035, 1).translate(0, 0, 0.5), tm = new THREE.MeshBasicMaterial({ color: 0xffd98a, fog: false })
+    for (let i = 0; i < 48; i++) { const m = new THREE.Mesh(tg, tm); m.visible = false; m.frustumCulled = false; s.add(m); this.tracers.push({ m, life: 0 }) }
+    // kézben tartott géppuska
+    const g = new THREE.Mesh(gunGeo(), mat), sleeve = w.soldiers[0] ? 0x59633f : 0
+    const arms = new THREE.Mesh(merge([box(0.1, 0.1, 0.42, sleeve, 0.06, -0.2, 0.36, -0.25, 0.2), box(0.1, 0.1, 0.5, sleeve, -0.17, -0.2, 0.05, -0.3, -0.55), box(0.08, 0.08, 0.12, 0x2c2a24, 0.01, -0.13, 0.14), box(0.09, 0.07, 0.13, 0x2c2a24, -0.03, -0.11, -0.22)]), mat)
+    this.muzzle = new THREE.Mesh(new THREE.IcosahedronGeometry(0.09, 0), new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.9 }))
+    this.muzzle.position.set(0, 0.02, -0.95); this.muzzle.visible = false
+    this.gun.add(g, arms, this.muzzle); this.cam.add(this.gun); s.add(this.cam)
+  }
+
+  private newRig(q: Soldier) { const r = soldierRig(q.team, q.role === 'op'); r.root.userData.role = q.role; this.scene.add(r.root); return r }
+
+  private ground(T: Terrain) {
+    const { nx, nz, cell, x0, z0 } = T, R = rng(7), c = new THREE.Color(), CH = 26
+    const n = new THREE.Vector3(), colors = new Float32Array(nx * nz * 3), normals = new Float32Array(nx * nz * 3)
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+      const k = j * nx + i, h = (a: number, b: number) => T.h[clamp(b, 0, nz - 1) * nx + clamp(a, 0, nx - 1)]
+      n.set(h(i - 1, j) - h(i + 1, j), cell * 2, h(i, j - 1) - h(i, j + 1)).normalize(); normals.set([n.x, n.y, n.z], k * 3)
+      const x = x0 + i * cell, z = z0 + j * cell
+      c.copy(P.dry).lerp(P.green, smooth(-0.35, 0.45, T.noise(x / 45, z / 45, 70) + T.noise(x / 13, z / 13, 71) * 0.35))
+      c.lerp(P.rock, smooth(0.93, 0.8, n.y) * 0.8); c.lerp(P.wood, T.forest[k] * 0.85); c.lerp(P.marsh, T.marsh[k])
+      c.lerp(P.mud, clamp(T.dirt[k] * 1.1, 0, 1)); c.lerp(P.dark, smooth(0.6, 1, T.dirt[k]) * 0.55)
+      c.multiplyScalar(0.9 + R() * 0.2); colors.set([c.r, c.g, c.b], k * 3)
+    }
+    const cv = document.createElement('canvas'); cv.width = cv.height = 256
+    const g = cv.getContext('2d')!, im = g.createImageData(256, 256)
+    for (let i = 0; i < 65536; i++) { const v = 205 + R() * 50 - (R() < 0.12 ? 45 : 0); im.data.set([v, v, v, 255], i * 4) }
+    g.putImageData(im, 0, 0); g.globalAlpha = 0.35; g.drawImage(cv, 0, 0, 64, 64, 0, 0, 256, 256)
+    const tex = new THREE.CanvasTexture(cv); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4
+    const m = new THREE.MeshLambertMaterial({ vertexColors: true, map: tex })
+    for (let J = 0; J < nz - 1; J += CH) for (let I = 0; I < nx - 1; I += CH) {
+      const w = Math.min(CH, nx - 1 - I), d = Math.min(CH, nz - 1 - J), pos: number[] = [], nor: number[] = [], co: number[] = [], uv: number[] = [], idx: number[] = []
+      for (let j = 0; j <= d; j++) for (let i = 0; i <= w; i++) {
+        const k = (J + j) * nx + I + i, x = x0 + (I + i) * cell, z = z0 + (J + j) * cell
+        pos.push(x, T.h[k], z); nor.push(normals[k * 3], normals[k * 3 + 1], normals[k * 3 + 2]); co.push(colors[k * 3], colors[k * 3 + 1], colors[k * 3 + 2]); uv.push(x / 7, z / 7)
+        if (i < w && j < d) { const a = j * (w + 1) + i, b = a + 1, c2 = a + w + 1; idx.push(a, c2, b, b, c2, c2 + 1) }
+      }
+      const q = new THREE.BufferGeometry()
+      q.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); q.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); q.setAttribute('color', new THREE.Float32BufferAttribute(co, 3)); q.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); q.setIndex(idx)
+      const mesh = new THREE.Mesh(q, m); mesh.receiveShadow = true; this.scene.add(mesh)
+    }
+  }
+  private water() {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(1100, 2000).rotateX(-Math.PI / 2), new THREE.MeshPhongMaterial({ color: 0x4f5750, specular: 0x4a453a, shininess: 40, transparent: true, opacity: 0.86 }))
+    m.position.y = -0.12; this.scene.add(m)
+  }
+  private forest(T: Terrain) {
+    const geos = treeGeos(), S = 80, cells = new Map<string, number[]>(), o = new THREE.Object3D(), c = new THREE.Color(), R = rng(3)
+    T.trees.forEach((t, i) => { const k = `${t.kind},${Math.floor(t.x / S)},${Math.floor(t.z / S)}`; const a = cells.get(k); if (a) a.push(i); else cells.set(k, [i]) })
+    const tm = mat.clone(); tm.side = THREE.DoubleSide
+    for (const [k, ids] of cells) {
+      const [kind, i, j] = k.split(',').map(Number), m = new THREE.InstancedMesh(geos[kind], tm, ids.length)
+      ids.forEach((id, n) => {
+        const t = T.trees[id]; o.position.set(t.x, t.y, t.z); o.rotation.set((R() - 0.5) * 0.06, t.rot, (R() - 0.5) * 0.06); o.scale.set(t.h * (0.9 + R() * 0.25), t.h, t.h * (0.9 + R() * 0.25)); o.updateMatrix(); m.setMatrixAt(n, o.matrix)
+        m.setColorAt(n, c.setScalar(0.8 + R() * 0.4))
+      })
+      m.castShadow = m.receiveShadow = true; m.computeBoundingSphere(); this.scene.add(m); this.trees.push({ m, x: (i + 0.5) * S, z: (j + 0.5) * S })
+    }
+  }
+  private props(T: Terrain) {
+    const g: THREE.BufferGeometry[] = [], R = rng(11)
+    for (const b of T.boxes) {
+      const w = b.hw * 2, d = b.hd * 2, h = b.y1 - b.y0, y = (b.y0 + b.y1) / 2
+      if (b.kind === 'house') {
+        const wall = [0xa79c86, 0x8d8a7c, 0x9a7f66, 0xb3ab97][Math.floor(R() * 4)], along = d > w, L = along ? d : w, W = along ? w : d, ry = along ? 0 : Math.PI / 2
+        g.push(box(w, h, d, wall, b.x, y, b.z))
+        const roof = new THREE.CylinderGeometry(W * 0.62, W * 0.62, L + 0.9, 3, 1).rotateX(-Math.PI / 2) as THREE.BufferGeometry
+        roof.scale(1.08, 0.62, 1); g.push(part(roof, [0x5d4437, 0x4b4b4d, 0x6b4a39][Math.floor(R() * 3)], b.x, b.y1 + W * 0.17, b.z, 0, ry))
+        g.push(box(0.6, 1.5, 0.6, 0x6e5548, b.x + (along ? W * 0.2 : L * 0.25), b.y1 + W * 0.45, b.z + (along ? L * 0.25 : W * 0.2)))
+        for (const s of [-1, 1]) for (const q of [-0.55, 0, 0.55]) { // ablakok, ajtók
+          const top = q === 0 ? 1.1 : 1.25, H = q === 0 ? 2 : 1, dark = q === 0 ? 0x4b3a2c : 0x20262a
+          g.push(along ? box(0.08, H, 0.95, dark, b.x + s * b.hw, b.y1 - 3 + top + (h > 5 ? 0.4 : 0), b.z + q * b.hd) : box(0.95, H, 0.08, dark, b.x + q * b.hw, b.y1 - 3 + top + (h > 5 ? 0.4 : 0), b.z + s * b.hd))
+        }
+      } else if (b.kind === 'wall') {
+        g.push(box(w, h, d, 0x8b7f6d, b.x, y, b.z))
+        for (let i = 0; i < 4; i++) g.push(box(0.4 + R() * 0.5, 0.3, 0.4 + R() * 0.5, 0x75604f, b.x + (R() - 0.5) * (w + 2), T.height(b.x, b.z) + 0.1, b.z + (R() - 0.5) * (d + 2), R(), R() * 3))
+      } else if (b.kind === 'sandbag') {
+        const along = d > w, L = along ? d : w, rows = Math.ceil((b.y1 - b.y0 - 0.9) / 0.28)
+        for (let r = 0; r < rows; r++) for (let q = -L / 2 + (r % 2 ? 0.55 : 0.3); q < L / 2; q += 0.62) {
+          const s = 0.95 + R() * 0.12
+          g.push(part(new THREE.IcosahedronGeometry(0.36, 1).scale(along ? 1.1 : 0.98 * s, 0.5, along ? 0.98 * s : 1.1), [0x8c7f5f, 0x7e7355, 0x978a69][Math.floor(R() * 3)], b.x + (along ? 0 : q), b.y1 - 0.12 - r * 0.28, b.z + (along ? q : 0)))
+        }
+      } else {
+        const along = d > w, ry = along ? 0 : Math.PI / 2, base = b.y1 - 1.7, R0 = 0x4c372b, R1 = 0x352a24
+        const t = merge([box(3.2, 0.75, 6.4, R0, 0, 0.95, 0), box(0.6, 0.85, 6.5, R1, -1.45, 0.42, 0), box(0.6, 0.85, 6.5, R1, 1.45, 0.42, 0), box(3, 0.4, 1.2, R0, 0, 1, -3.1, 0.6), cyl(1, 1.25, 0.65, 9, R1, 0.15, 1.65, 0.3), cyl(0.09, 0.1, 3.4, 7, R1, 0.3, 1.5, -2.2, Math.PI / 2 - 0.12), ...[-2.2, -1.1, 0, 1.1, 2.2].flatMap(z => [-1.72, 1.72].map(x => cyl(0.38, 0.38, 0.14, 9, 0x2a2320, x, 0.4, z, 0, Math.PI / 2)))])
+        t.applyMatrix4(new THREE.Matrix4().makeRotationY(ry + (R() < 0.5 ? Math.PI : 0)).setPosition(b.x, base, b.z)); g.push(t)
+        if (R() < 0.45) this.smokes.push({ x: b.x, y: b.y1 + 0.3, z: b.z })
+      }
+    }
+    for (const p of T.posts) { // drónkezelői állás álcahálóval és antennával
+      const net = new THREE.PlaneGeometry(9, 8, 6, 5).rotateX(-Math.PI / 2), a = net.attributes.position
+      for (let i = 0; i < a.count; i++) a.setY(i, 2.5 - Math.hypot(a.getX(i), a.getZ(i)) * 0.16 + (R() - 0.5) * 0.25)
+      const s = p.team ? 1 : -1
+      g.push(part(net, 0x55603c, p.x, p.y, p.z), part(net.clone().scale(1, -1, 1).translate(0, 4.6, 0), 0x3c452c, p.x, p.y, p.z))
+      for (const [x, z] of [[-3.8, -3.2], [3.8, -3.2], [-3.8, 3.2], [3.8, 3.2]]) g.push(cyl(0.05, 0.05, 2.3, 5, 0x4b3b2a, p.x + x, p.y + 0.9, p.z + z))
+      g.push(cyl(0.035, 0.05, 7.5, 5, 0x333333, p.x + 4.6, p.y + 3.4, p.z + s), box(1.1, 0.04, 0.04, 0x222222, p.x + 4.6, p.y + 6.7, p.z + s), box(0.8, 0.04, 0.04, 0x222222, p.x + 4.6, p.y + 6.3, p.z + s), box(0.9, 0.45, 0.6, 0x4d5638, p.x - 2, p.y + 0.22, p.z + 0.5 * s, 0, 0.3), box(0.6, 0.35, 0.45, 0x2b2e30, p.x + 2, p.y + 0.18, p.z, 0, -0.2))
+    }
+    for (let x = -C.halfW; x < C.halfW; x += 5) { // drótakadály a frontvonalon
+      const X = x + R() * 2, Z = (R() - 0.5) * 2, y = T.height(X, Z)
+      g.push(cyl(0.05, 0.06, 1.5, 4, 0x4b3b2a, X, y + 0.6, Z, 0.2, (R() - 0.5) * 0.5), cyl(0.05, 0.06, 1.7, 4, 0x4b3b2a, X + 0.3, y + 0.5, Z, 0.9, 0.6), box(5.2, 0.025, 0.025, 0x3a3532, X + 2.5, y + 1, Z, 0, 0, (R() - 0.5) * 0.08), box(5.2, 0.025, 0.025, 0x3a3532, X + 2.5, y + 0.55, Z, 0, 0, (R() - 0.5) * 0.1))
+    }
+    const m = new THREE.Mesh(merge(g), mat); m.castShadow = m.receiveShadow = true; this.scene.add(m)
+  }
+  private flag(p: V3) {
+    const pole = new THREE.Mesh(merge([cyl(0.045, 0.06, 5.4, 6, 0xb7b0a0, 0, 2.5, 0), cyl(0.5, 0.65, 0.3, 8, 0x6d675a, 0, 0.05, 0)]), mat); pole.position.set(p.x, p.y, p.z); pole.castShadow = true
+    const cg = new THREE.PlaneGeometry(2, 1.25, 10, 1).translate(1.05, 0, 0)
+    const cm = new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide, emissive: 0x222222 })
+    cm.onBeforeCompile = s => { s.uniforms.uT = this.time; s.vertexShader = 'uniform float uT;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed.z+=sin(position.x*3.2-uT*6.)*.13*position.x;transformed.y-=position.x*position.x*.05;') }
+    const cloth = new THREE.Mesh(cg, cm); cloth.position.set(p.x, p.y + 1, p.z); cloth.visible = false; cloth.castShadow = true
+    const ring = new THREE.Mesh(new THREE.RingGeometry(C.flagRadius - 0.12, C.flagRadius, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xf2e6c0, transparent: true, opacity: 0.5, depthTest: false }))
+    ring.position.set(p.x, p.y + 0.15, p.z); this.scene.add(pole, cloth, ring)
+    return { cloth, ring }
+  }
+  private makeGrass() {
+    const pos: number[] = [], co: number[] = [], R = rng(5)
+    for (let i = 0; i < 6; i++) {
+      const a = i * 1.05 + R(), r = R() * 0.28, x = Math.cos(a) * r, z = Math.sin(a) * r, b = R() * 3, w = 0.055, h = 0.65 + R() * 0.4, lx = (R() - 0.5) * 0.3, lz = (R() - 0.5) * 0.3
+      pos.push(x - Math.cos(b) * w, -0.05, z - Math.sin(b) * w, x + Math.cos(b) * w, -0.05, z + Math.sin(b) * w, x + lx, h, z + lz); co.push(0.45, 0.45, 0.4, 0.45, 0.45, 0.4, 1.15, 1.12, 1)
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(co, 3))
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3))
+    const m = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })
+    m.onBeforeCompile = s => { s.uniforms.uT = this.time; s.vertexShader = 'uniform float uT;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vec4 ip=instanceMatrix*vec4(0.,0.,0.,1.);transformed.x+=sin(uT*1.9+ip.x*.35+ip.z*.2)*.13*position.y;') }
+    const im = new THREE.InstancedMesh(g, m, 9000); im.frustumCulled = false; im.receiveShadow = true; im.setColorAt(0, col(0xffffff)); this.scene.add(im)
+    return im
+  }
+  private updateGrass() {
+    const T = this.w.terrain, p = this.cam.position, S = 0.95, RAD = 44, im = this.grass
+    im.visible = p.y - T.height(p.x, p.z) < 45
+    if (!im.visible || Math.hypot(p.x - this.grassAt.x, p.z - this.grassAt.z) < 5) return
+    this.grassAt = { x: p.x, z: p.z }
+    const o = new THREE.Object3D(), c = new THREE.Color(); let n = 0
+    for (let j = Math.floor((p.z - RAD) / S); j < (p.z + RAD) / S; j++) for (let i = Math.floor((p.x - RAD) / S); i < (p.x + RAD) / S && n < 9000; i++) {
+      const q = Math.sin(i * 127.1 + j * 311.7) * 43758.5, a = q - Math.floor(q), q2 = Math.sin(i * 269.5 + j * 183.3) * 28001.8, b = q2 - Math.floor(q2)
+      const x = (i + a) * S, z = (j + b) * S, d = Math.hypot(x - p.x, z - p.z)
+      if (d > RAD * (0.75 + a * 0.25)) continue
+      const f = T.sample(T.forest, x, z), m = T.sample(T.marsh, x, z), dirt = T.sample(T.dirt, x, z)
+      if (a < dirt * 1.2 || b < f * 0.45) continue
+      const h = (m > 0.4 ? 1.5 : f > 0.5 ? 0.6 : 0.95) * (0.65 + b * 0.6), y = T.height(x, z)
+      if (y < -0.5) continue
+      o.position.set(x, y, z); o.rotation.y = a * 6.28; o.scale.set(1.25, h, 1.25); o.updateMatrix(); im.setMatrixAt(n, o.matrix)
+      c.copy(P.dry).lerp(P.green, clamp(0.5 + T.noise(x / 45, z / 45, 70), 0, 1)).lerp(P.marsh, m * 0.5).lerp(P.wood, f * 0.5).multiplyScalar(1.15 + a * 0.35); im.setColorAt(n++, c)
+    }
+    im.count = n; im.instanceMatrix.needsUpdate = true; im.instanceColor!.needsUpdate = true
+  }
+
+  /** A szimuláció eseményeinek látványa. */
+  event(e: Ev, me: Soldier | null) {
+    const fx = this.fx, r = () => Math.random() - 0.5
+    if (e.t === 'shot') {
+      const mine = e.who === me, a = new THREE.Vector3(e.from.x, e.from.y - 0.12, e.from.z), b = new THREE.Vector3(e.to.x, e.to.y, e.to.z)
+      if (mine) { this.kick = 1; a.setFromMatrixPosition(this.muzzle.matrixWorld) } else a.addScaledVector(b.clone().sub(a).normalize(), 0.9)
+      if (a.distanceTo(this.cam.position) < 500) {
+        const t = this.tracers[this.ti = (this.ti + 1) % this.tracers.length]
+        t.m.position.copy(a); t.m.lookAt(b); t.m.scale.set(1, 1, Math.min(a.distanceTo(b), 60)); t.m.visible = true; t.life = 0.055
+        if (!mine) fx.add(a.x, a.y, a.z, 0, 0, 0, 0.07, 0.6, 0.35, 0xffc860, 1)
+        if (e.hit) { fx.add(b.x, b.y, b.z, r(), 1.5, r(), 0.6, 0.15, 0.9, 0x8b7a60, 0.7); fx.add(b.x, b.y, b.z, r() * 4, 3, r() * 4, 0.5, 0.08, 0.05, 0x4a3b2c, 1, 9) }
+      }
+    } else if (e.t === 'boom') {
+      const { x, y, z } = e.pos
+      if (!e.armed) { for (let i = 0; i < 8; i++) fx.add(x, y, z, r() * 5, r() * 4, r() * 5, 0.8, 0.15, 0.1, 0x222222, 1, 9); return }
+      for (let i = 0; i < 14; i++) fx.add(x + r(), y + r(), z + r(), r() * 9, r() * 7 + 2, r() * 9, 0.28 + Math.random() * 0.25, 1.2, 4, i % 2 ? 0xffb347 : 0xff6a1f, 1)
+      for (let i = 0; i < 18; i++) fx.add(x + r() * 2, y + r(), z + r() * 2, r() * 7, 2 + Math.random() * 4, r() * 7, 2 + Math.random() * 2.5, 1.6, 6.5, i % 3 ? 0x3b3630 : 0x6a5f50, 0.6)
+      for (let i = 0; i < 26; i++) fx.add(x, y, z, r() * 22, 4 + Math.random() * 12, r() * 22, 1.3, 0.2, 0.12, 0x33271d, 1, 14)
+      this.flash.position.set(x, y + 1, z); this.flash.intensity = 900
+      this.shake = Math.max(this.shake, clamp(1.4 - this.cam.position.distanceTo(new THREE.Vector3(x, y, z)) / 45, 0, 1))
+    } else if (e.t === 'kill') for (let i = 0; i < 5; i++) fx.add(e.victim.pos.x, e.victim.pos.y + 1, e.victim.pos.z, r() * 2, r() * 2, r() * 2, 0.5, 0.2, 0.9, 0x5a2a22, 0.6)
+    else if (e.t === 'spawn') { const i = e.who.id; if (this.rigs[i].root.userData.role !== e.who.role) { this.scene.remove(this.rigs[i].root); this.rigs[i] = this.newRig(e.who) } this.rigs[i].fall = 0; if (e.who === me) this.eyeY = 1.65 }
+  }
+
+  /** Kamera elhelyezése és minden mozgó tárgy frissítése. */
+  update(dt: number, me: Soldier | null, ads: boolean, menuT: number) {
+    const w = this.w, T = w.terrain, cam = this.cam
+    this.time.value += dt
+    const drone: Drone | null = me?.alive ? me.drone : null
+    let fov = 74
+    if (me) {
+      const r = this.rigs[me.id]
+      if (drone) {
+        cam.position.set(drone.pos.x, drone.pos.y + 0.05, drone.pos.z)
+        const side = drone.vel.x * Math.cos(drone.yaw) - drone.vel.z * Math.sin(drone.yaw)
+        cam.rotation.set(drone.pitch, drone.yaw, clamp(-side * 0.014, -0.35, 0.35), 'YXZ'); fov = 92
+      } else if (me.alive) {
+        this.eyeY = lerp(this.eyeY, eyeH[me.stance], Math.min(1, dt * 9))
+        this.bobT = me.step * 2.1
+        const b = Math.min(1, me.speed / 5)
+        cam.position.set(me.pos.x, me.pos.y + this.eyeY + Math.sin(this.bobT * 2) * 0.035 * b, me.pos.z)
+        cam.rotation.set(me.pitch, me.yaw, Math.sin(this.bobT) * 0.006 * b, 'YXZ')
+      } else {
+        r.fall = Math.min(1, r.fall); const a = this.time.value * 0.15
+        const x = me.pos.x + Math.sin(a) * 6, z = me.pos.z + Math.cos(a) * 6
+        cam.position.lerp(new THREE.Vector3(x, Math.max(T.height(x, z) + 1.2, me.pos.y + 3.4), z), Math.min(1, dt * 3)); cam.lookAt(me.pos.x, me.pos.y + 0.4, me.pos.z)
+      }
+    } else {
+      const a = menuT * 0.02, x = Math.sin(a) * 300, z = 62 + Math.sin(a * 1.7) * 20
+      cam.position.set(x, lerp(cam.position.y || 20, T.height(x, z) + 13, menuT < 0.2 ? 1 : dt * 0.5), z)
+      cam.rotation.set(-0.1, 0.5 + Math.sin(menuT * 0.05) * 0.25, 0, 'YXZ'); fov = 62
+    }
+    this.ads = lerp(this.ads, ads && me?.alive && me.mode === 'foot' && me.reload <= 0 ? 1 : 0, Math.min(1, dt * 11))
+    fov -= this.ads * 32
+    if (this.shake > 0.001) { cam.rotation.x += (Math.random() - 0.5) * this.shake * 0.09; cam.rotation.y += (Math.random() - 0.5) * this.shake * 0.09; this.shake *= Math.exp(-dt * 4) }
+    if (Math.abs(cam.fov - fov) > 0.05) { cam.fov = fov; cam.updateProjectionMatrix() }
+    // géppuska a kézben
+    this.kick *= Math.exp(-dt * 18)
+    const foot = !!me && me.alive && me.mode === 'foot'
+    this.gun.visible = foot
+    if (foot) {
+      const k = this.ads, b = Math.min(1, me.speed / 5) * (1 - k * 0.8), run = me.speed > 4.8 ? 1 : 0, rl = me.reload > 0 ? Math.sin(Math.min(1, (C.reload - me.reload) / 0.4, me.reload / 0.4) * 1.57) : 0
+      this.gun.position.set(lerp(0.21, 0, k) + Math.cos(this.bobT) * 0.014 * b, lerp(-0.2, -0.185, k) + Math.sin(this.bobT * 2) * 0.012 * b - rl * 0.17, lerp(-0.46, -0.62, k) + this.kick * 0.045)
+      this.gun.rotation.set(this.kick * 0.03 + rl * 0.5, run * 0.55, rl * 0.6)
+      this.muzzle.visible = this.kick > 0.6; this.muzzle.rotation.z = Math.random() * 6; this.muzzle.scale.setScalar(0.6 + Math.random() * 0.8)
+    }
+    // katonák
+    w.soldiers.forEach((s, i) => {
+      const r = this.rigs[i], far = Math.hypot(s.pos.x - cam.position.x, s.pos.z - cam.position.z) > 560
+      r.root.visible = !far && !(s === me && s.alive && !drone)
+      if (!r.root.visible) return
+      r.root.position.set(s.pos.x, s.pos.y, s.pos.z)
+      if (s === me || r.root.rotation.y === 0) r.root.rotation.y = s.yaw; else r.root.rotation.y += angDiff(s.yaw, r.root.rotation.y) * Math.min(1, dt * 12)
+      const k = Math.min(1, dt * 9), run = Math.min(1, s.speed / 5), sw = Math.sin(s.step * 2.1) * 0.75 * run, st = s.alive ? s.stance : 0, B = r.body
+      r.fall = lerp(r.fall, s.alive ? 0 : 1, Math.min(1, dt * 6))
+      this.pop[i] = lerp(this.pop[i], st, k)
+      const c = clamp(this.pop[i], 0, 1), p = clamp(this.pop[i] - 1, 0, 1)
+      B.rotation.x = -p * 1.5 - r.fall * -1.5; B.rotation.z = r.fall * 0.3; B.position.y = -c * 0.5 * (1 - p) + p * 0.2 + r.fall * 0.15; B.position.z = p * 0.85
+      const bend = c * (1 - p)
+      r.legL.rotation.x = sw * (1 - p * 0.6) + bend * 1.25; r.legR.rotation.x = -sw * (1 - p * 0.6) - bend * 0.55; r.legL.scale.y = 1 - bend * 0.42; r.legR.scale.y = 1 - bend * 0.3
+      r.torso.rotation.x = -0.05 - run * 0.16 - bend * 0.12
+      const flying = s.mode === 'drone'
+      r.gun.visible = !flying; r.pad.visible = flying
+      r.gun.rotation.x = p * 1.5 + (s.alive ? clamp(s.pitch, -0.8, 0.9) : 0); r.gun.position.y = 0.32 + p * 0.45
+    })
+    // drónok
+    const live = new Set<number>()
+    for (const d of w.drones) {
+      live.add(d.id)
+      let r = this.drones.get(d.id)
+      if (!r) { r = droneRig(d.team); this.scene.add(r.root); this.drones.set(d.id, r) }
+      r.root.visible = d !== drone; r.root.position.set(d.pos.x, d.pos.y, d.pos.z); r.root.rotation.y = d.yaw
+      const f = -(d.vel.x * Math.sin(d.yaw) + d.vel.z * Math.cos(d.yaw)), q = d.vel.x * Math.cos(d.yaw) - d.vel.z * Math.sin(d.yaw)
+      r.tilt.rotation.set(clamp(-f * 0.022, -0.8, 0.8), 0, clamp(-q * 0.03, -0.7, 0.7))
+    }
+    for (const [id, r] of this.drones) if (!live.has(id)) { this.scene.remove(r.root); this.drones.delete(id) }
+    // zászlók
+    w.flags.forEach((f, i) => {
+      const v = this.flags[i], k = f.up ? 1 - f.progress : f.progress
+      v.cloth.visible = k > 0.02; v.cloth.position.y = f.pos.y + 1 + k * 3.4
+      ;(v.cloth.material as THREE.MeshLambertMaterial).color.set(TEAM[1 - f.home].color)
+      v.ring.visible = Math.hypot(f.pos.x - cam.position.x, f.pos.z - cam.position.z) < 45
+    })
+    for (const t of this.tracers) if (t.life > 0 && (t.life -= dt) <= 0) t.m.visible = false
+    this.flash.intensity *= Math.exp(-dt * 11)
+    this.smokeT -= dt
+    if (this.smokeT <= 0) { this.smokeT = 0.4; for (const s of this.smokes) if (Math.hypot(s.x - cam.position.x, s.z - cam.position.z) < 420) this.fx.add(s.x + Math.random(), s.y, s.z, 1.6 + Math.random(), 3.4, 0.6, 8, 1.2, 9, 0x2f2b27, 0.42) }
+    this.fx.update(dt)
+    for (const t of this.trees) t.m.visible = Math.hypot(t.x - cam.position.x, t.z - cam.position.z) < 560
+    this.updateGrass()
+    const s = this.sky.material as THREE.ShaderMaterial, dir = s.uniforms.sun.value as THREE.Vector3
+    this.sky.position.copy(cam.position)
+    // az árnyék a kamera körül; lépésekben mozog, hogy ne vibráljon
+    const g = T.height(cam.position.x, cam.position.z), hi = clamp((cam.position.y - g) / 40, 0, 1)
+    const cx = Math.round((cam.position.x - Math.sin(cam.rotation.y) * 35 * (1 + hi)) / 4) * 4, cz = Math.round((cam.position.z - Math.cos(cam.rotation.y) * 35 * (1 + hi)) / 4) * 4
+    this.sun.target.position.set(cx, T.height(cx, cz), cz); this.sun.position.copy(this.sun.target.position).addScaledVector(dir, 160)
+  }
+  dispose() {
+    this.scene.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh || (o as THREE.Points).isPoints) { if (!this.rigs.some(r => r.root === o.parent)) m.geometry?.dispose(); (m as unknown as THREE.InstancedMesh).isInstancedMesh && (m as unknown as THREE.InstancedMesh).dispose() } })
+    this.scene.clear(); this.sun.dispose()
+  }
+}

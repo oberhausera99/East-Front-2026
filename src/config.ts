@@ -1,0 +1,34 @@
+/** Minden hangolható játékérték egy helyen. Távolság: méter, idő: másodperc, sebesség: m/s. */
+export const C = {
+  halfW: 400,        // a pálya fél szélessége
+  zone: 600,         // a halálzóna mélysége a frontvonaltól, mindkét irányban
+  safe: 250,         // a biztonsági zóna mélysége
+  teamSize: 10,
+  operators: 3,      // ennyi drónkezelő csapatonként
+  matchTime: 20 * 60,
+  flagTime: 5,
+  flagRadius: 3,
+  flags: 5,
+
+  walk: 3.6, sprint: 6.2, crouch: 2.0, prone: 0.95,
+  stamina: 9,
+  marshSpeed: 0.6, forestSpeed: 0.88,
+
+  hp: 100, regenDelay: 8, regen: 12,
+  respawnInf: 6, respawnOp: 10, spawnShield: 3,
+
+  mag: 100, fireRate: 10, reload: 3.6, bulletDmg: 26, headDmg: 70, bulletRange: 420,
+
+  droneSpeed: 27, droneTurbo: 38, droneAccel: 2.4, droneHp: 50,
+  battery: 110, droneReload: 11, goggles: 1.2,
+  signalFade: 60, signalLost: 220,   // ennyivel a frontvonalon túl gyengül / szakad meg a jel
+  blast: 7, blastKill: 2.6,
+  airView: 135, groundView: 150,     // észlelési távolságok
+}
+export type Team = 0 | 1
+/** A csapat bázisa melyik oldalon van a z tengelyen: kék = -1, vörös = +1. */
+export const side = (t: Team) => (t === 0 ? -1 : 1)
+export const TEAM = [
+  { name: 'Kék', color: 0x3f7fd0, css: '#6fb0ff' },
+  { name: 'Vörös', color: 0xc8442f, css: '#ff7a5c' },
+]

@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Halálzóna</title>
+<meta name="claude:search" content="Browser 3D first-person war game in Hungarian with bots. The player picks the blue or red team and plays as infantry sneaking through a drone-patrolled kill zone, or as an FPV drone operator hunting infiltrators. Capture-the-flag style goal: raise five flags in the enemy rear. Low-poly autumn battlefield with forests, marshes, hills and trenches.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@500;600;700;800&family=Saira:wght@400;500;600&display=swap">
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="feed" hidden></div>
+<canvas id="over"></canvas>
+
+<div id="hud" hidden>
+  <div id="top"><div id="sA" class="pips"></div><div id="clock">20:00</div><div id="sB" class="pips"></div></div>
+  <div id="log" aria-live="polite"></div>
+  <div id="alert"></div>
+  <div id="use"><span id="useT"></span><i><b id="useB"></b></i></div>
+  <canvas id="mini" width="360" height="360"></canvas>
+  <div id="stat">
+    <div class="row"><span>Életerő</span><i><b id="bHp"></b></i></div>
+    <div class="row"><span>Állóképesség</span><i><b id="bSt"></b></i></div>
+    <div class="row"><span>Feltűnés</span><i><b id="bVis"></b></i></div>
+  </div>
+  <div id="ammo"><strong id="aN">100</strong><span id="aT"></span></div>
+  <div id="osd"><span id="oBat"></span><span id="oSig"></span><span id="oAlt"></span><span id="oSpd"></span><span id="oArm"></span></div>
+  <div id="dead" hidden><h2 id="dT"></h2><p id="dS"></p><div class="pick"><button data-r="inf"><kbd>1</kbd> Gyalogos</button><button data-r="op"><kbd>2</kbd> Drónkezelő</button></div></div>
+</div>
+<div id="touch" hidden><div id="stick"><b></b></div></div>
+
+<main id="menu">
+  <div class="panel">
+    <h1>Halálzóna</h1>
+    <p class="lead">Juss át a drónok vadászterületén, és tűzd ki mind az öt zászlót az ellenség hátországában.</p>
+    <fieldset><legend>Csapat</legend><div class="opts two" id="team">
+      <button class="blue" data-v="0" aria-pressed="true"><strong>Kék</strong></button><button class="red" data-v="1" aria-pressed="false"><strong>Vörös</strong></button></div></fieldset>
+    <fieldset><legend>Szerep</legend><div class="opts" id="role">
+      <button data-v="inf" aria-pressed="true"><strong>Gyalogos</strong><span>Géppuskával, rejtőzve jutsz át. Csak te tudsz zászlót kitűzni.</span></button>
+      <button data-v="op" aria-pressed="false"><strong>Drónkezelő</strong><span>FPV drónnal vadászol. Repülés közben a tested védtelen.</span></button></div></fieldset>
+    <fieldset><legend>Ellenfél</legend><div class="opts three" id="diff">
+      <button data-v="0.65" aria-pressed="false"><strong>Könnyű</strong></button><button data-v="1" aria-pressed="true"><strong>Közepes</strong></button><button data-v="1.45" aria-pressed="false"><strong>Nehéz</strong></button></div></fieldset>
+    <button id="go">Bevetés</button>
+    <details><summary>Irányítás</summary><div id="keys"></div></details>
+  </div>
+</main>
+
+<div id="modal" hidden><div class="card"><h2 id="mT"></h2><p id="mS"></p><div id="mB"></div><div class="btns"><button id="mGo"></button><button id="mQuit">Főmenü</button></div></div></div>
+<div id="map" hidden><canvas id="mapC"></canvas></div>
+<div id="load" hidden>Terep építése…</div>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

@@ -1,0 +1,205 @@
+import * as THREE from 'three'
+import { C, TEAM, side, type Team } from './config.ts'
+import { clamp, dist, dist2, lerp, smooth, type V3 } from './terrain.ts'
+import { eyeH, type Ev, type Soldier, type World } from './sim.ts'
+
+export const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
+const AX = 'aáeéioóuúöőüű'
+const the = (n: string) => (AX.includes(n[0].toLowerCase()) ? 'Az ' : 'A ') + n
+
+export class Hud {
+  w!: World; me!: Soldier
+  private c = $<HTMLCanvasElement>('over'); private g = this.c.getContext('2d')!
+  private base: HTMLCanvasElement | null = null
+  private hitT = 0; private hitKill = false; private hurt: { from: V3; t: number }[] = []
+  private msg = ''; private msgT = 0; private noise = document.createElement('canvas'); private miniT = 0
+  private killer = ''
+  constructor() {
+    this.noise.width = this.noise.height = 128
+    const g = this.noise.getContext('2d')!, im = g.createImageData(128, 128)
+    for (let i = 0; i < 16384; i++) { const v = Math.random() * 255; im.data.set([v, v, v, 255], i * 4) }
+    g.putImageData(im, 0, 0)
+  }
+  resize(w: number, h: number) { const d = Math.min(2, devicePixelRatio || 1); this.c.width = w * d; this.c.height = h * d; this.g.setTransform(d, 0, 0, d, 0, 0) }
+  clear() { this.g.clearRect(0, 0, innerWidth, innerHeight) }
+  bind(w: World, me: Soldier) {
+    this.w = w; this.me = me; this.hurt = []; this.hitT = 0; $('log').textContent = ''; this.base = this.drawBase()
+    for (const [id, t] of [['sA', me.team], ['sB', 1 - me.team]] as const) { $(id).style.color = TEAM[t].css; $(id).innerHTML = '<i></i>'.repeat(C.flags); $(id).title = TEAM[t].name }
+    this.say(me.role === 'inf' ? 'Juss át a halálzónán, és tűzd ki a zászlókat!' : 'Nyomd meg az F gombot a drón indításához', 6)
+  }
+  say(t: string, s = 3) { this.msg = t; this.msgT = s }
+  private line(t: string, css = '') {
+    const d = document.createElement('div'); d.textContent = t; d.style.color = css; const l = $('log'); l.append(d)
+    while (l.children.length > 5) l.firstChild!.remove()
+    setTimeout(() => d.remove(), 7000)
+  }
+  event(e: Ev) {
+    const me = this.me
+    if (e.t === 'hit' && e.by === me) { this.hitT = 0.18; this.hitKill = false }
+    else if (e.t === 'hurt' && e.victim === me) this.hurt.push({ from: { ...e.from }, t: 1.4 })
+    else if (e.t === 'kill') {
+      const how = { gun: 'lelőtte', head: 'fejbe lőtte', drone: 'drónnal eltalálta' }[e.how], k = e.killer
+      if (k) this.line(k === me ? `Találat: ${e.victim.name} kiesett` : e.victim === me ? `${the(k.name)} ${how} a katonádat` : `${k.name} › ${e.victim.name}`, TEAM[k.team].css)
+      if (k === me) { this.hitT = 0.4; this.hitKill = true; if (e.how === 'drone') this.say('Telitalálat', 2) }
+      if (e.victim === me) this.killer = k ? (e.how === 'drone' ? `${k.name} drónja talált el` : `${k.name} lőtt le`) : ''
+    } else if (e.t === 'down') { this.line(e.by === me ? 'Lelőttél egy drónt' : `${e.by.name} lelőtt egy drónt`, TEAM[e.by.team].css); if (e.by === me) this.say('Drón lelőve', 1.6) }
+    else if (e.t === 'boom' && me.mode === 'foot' && me.role === 'op' && me.alive) { /* a drónvesztést az üzenet a cd-ből mutatja */ }
+    else if (e.t === 'flag') {
+      const s = this.w.score(), mine = e.who.team === me.team
+      this.say(e.flag.up ? (mine ? `Zászló kitűzve: ${s[me.team]} / ${C.flags}` : `Az ellenség zászlót tűzött ki: ${s[1 - me.team]} / ${C.flags}`) : mine ? 'Ellenséges zászló eltávolítva' : 'Levették egy zászlónkat', 3.5)
+      this.line(`${e.who === me ? 'Te' : e.who.name}: zászló ${e.flag.up ? 'kitűzve' : 'eltávolítva'}`, TEAM[e.who.team].css)
+    }
+  }
+
+  // ---- térkép: mindig az ellenség van felül ----
+  private drawBase() {
+    const T = this.w.terrain, s = side(this.me.team), W = 400, H = 850, c = document.createElement('canvas'); c.width = W; c.height = H
+    const g = c.getContext('2d')!, im = g.createImageData(W, H), mix = (a: number[], b: number[], k: number) => a.map((v, i) => lerp(v, b[i], k))
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+      const x = (i * 2 - C.halfW) * s, z = (j * 2 - C.zone - C.safe) * s, h = T.height(x, z)
+      let q = [150, 143, 98]; q = mix(q, [56, 74, 48], T.sample(T.forest, x, z) * 0.9); q = mix(q, [78, 108, 116], T.sample(T.marsh, x, z)); q = mix(q, [104, 82, 62], T.sample(T.dirt, x, z) * 0.7)
+      const l = clamp(1 + (h - T.height(x + 5 * s, z + 5 * s)) * 0.11, 0.6, 1.4), con = Math.abs(((h / 8) % 1) - 0.5) < 0.035 ? 0.86 : 1
+      im.data.set([q[0] * l * con, q[1] * l * con, q[2] * l * con, 255], (j * W + i) * 4)
+    }
+    g.putImageData(im, 0, 0); g.fillStyle = '#e4dcc4'
+    for (const b of T.boxes) if (b.kind === 'house' || b.kind === 'wall') g.fillRect((b.x * s + C.halfW) / 2 - b.hw / 2, (b.z * s + C.zone + C.safe) / 2 - b.hd / 2, Math.max(1.2, b.hw), Math.max(1.2, b.hd))
+    return c
+  }
+  /** Térkép rajzolása adott középponttal és méretaránnyal (képpont / méter). */
+  private drawMap(g: CanvasRenderingContext2D, W: number, H: number, cx: number, cz: number, k: number, u: number) {
+    const w = this.w, me = this.me, s = side(me.team), X = (p: V3) => (p.x * s - cx) * k + W / 2, Y = (p: V3) => (p.z * s - cz) * k + H / 2
+    g.fillStyle = '#2a2d22'; g.fillRect(0, 0, W, H)
+    g.drawImage(this.base!, (-C.halfW - cx) * k + W / 2, (-C.zone - C.safe - cz) * k + H / 2, C.halfW * 2 * k, (C.zone + C.safe) * 2 * k)
+    const y = (z: number) => (z - cz) * k + H / 2, L = (-C.halfW - cx) * k + W / 2, R = C.halfW * 2 * k
+    g.globalAlpha = 0.16; g.fillStyle = TEAM[1 - me.team].css; g.fillRect(L, y(-C.zone), R, C.zone * k); g.fillStyle = TEAM[me.team].css; g.fillRect(L, y(0), R, C.zone * k); g.globalAlpha = 1
+    g.lineWidth = u * 2; g.strokeStyle = '#f4efdf'; g.setLineDash([u * 7, u * 5]); g.beginPath(); g.moveTo(L, y(0)); g.lineTo(L + R, y(0)); g.stroke()
+    g.setLineDash([]); g.lineWidth = u; g.beginPath(); for (const q of [-C.zone, C.zone]) { g.moveTo(L, y(q)); g.lineTo(L + R, y(q)) } g.stroke()
+    const dot = (p: V3, r: number, c: string) => { g.fillStyle = c; g.strokeStyle = '#14160f'; g.lineWidth = u; g.beginPath(); g.arc(X(p), Y(p), r * u, 0, 7); g.fill(); g.stroke() }
+    for (const f of w.flags) {
+      const a = X(f.pos), b = Y(f.pos); g.strokeStyle = '#14160f'; g.lineWidth = u; g.fillStyle = f.up ? TEAM[1 - f.home].css : '#f4efdf'
+      g.fillRect(a - u, b - 11 * u, 2 * u, 12 * u); g.beginPath(); g.moveTo(a + u, b - 11 * u); g.lineTo(a + 11 * u, b - 7.5 * u); g.lineTo(a + u, b - 4 * u); g.closePath(); g.fill(); g.stroke()
+    }
+    for (const q of w.soldiers) {
+      if (!q.alive || q === me) continue
+      if (q.team === me.team) dot(q.pos, 3, TEAM[q.team].css); else if (this.known(q, 1.5)) dot(q.pos, 4, TEAM[q.team].css)
+    }
+    for (const d of w.drones) {
+      if (d.team !== me.team && dist2(d.pos, me.pos) > 110) continue
+      const a = X(d.pos), b = Y(d.pos), r = 4 * u; g.strokeStyle = TEAM[d.team].css; g.lineWidth = 2 * u; g.beginPath(); g.moveTo(a - r, b - r); g.lineTo(a + r, b + r); g.moveTo(a + r, b - r); g.lineTo(a - r, b + r); g.stroke()
+    }
+    const src = me.drone ?? me, yaw = src.yaw + (s < 0 ? Math.PI : 0)
+    g.save(); g.translate(X(src.pos), Y(src.pos)); g.rotate(-yaw); g.fillStyle = '#ffe9a8'; g.strokeStyle = '#14160f'; g.lineWidth = u; g.beginPath(); g.moveTo(0, -9 * u); g.lineTo(6 * u, 7 * u); g.lineTo(0, 3 * u); g.lineTo(-6 * u, 7 * u); g.closePath(); g.fill(); g.stroke(); g.restore()
+  }
+  /** Látja-e most a csapatunkból valaki ezt az ellenséget? */
+  private known(q: Soldier, t: number) {
+    const w = this.w, m = this.me.team
+    return w.drones.some(d => d.team === m && w.time - d.seen[q.id] < t) || w.soldiers.some(o => o.team === m && o.alive && w.time - o.seen[q.id] < t)
+  }
+  bigMap() {
+    const c = $<HTMLCanvasElement>('mapC'), h = Math.min(innerHeight * 0.94, innerWidth * 0.96 * 2.125), d = Math.min(2, devicePixelRatio || 1)
+    c.width = (h / 2.125) * d; c.height = h * d; c.style.height = h + 'px'
+    const k = c.height / ((C.zone + C.safe) * 2), g = c.getContext('2d')!; this.drawMap(g, c.width, c.height, 0, 0, k, d * 1.15)
+    g.font = `600 ${15 * d}px "Saira Condensed",sans-serif`; g.textAlign = 'center'; g.fillStyle = '#fff'; g.shadowColor = '#000'; g.shadowBlur = 5 * d
+    for (const [t, z] of [['Ellenséges hátország', -C.zone - C.safe + 22], ['Ellenséges halálzóna', -C.zone / 2], ['Frontvonal', -10], ['Saját halálzóna', C.zone / 2], ['Saját hátország', C.zone + C.safe - 12]] as const) g.fillText(t, c.width / 2, (z + C.zone + C.safe) * k)
+    g.shadowBlur = 0
+  }
+
+  update(dt: number, cam: THREE.PerspectiveCamera) {
+    const { w, me, g } = this, W = innerWidth, H = innerHeight, d = me.drone, fly = me.mode === 'drone' && me.alive
+    this.clear(); this.hitT -= dt; this.msgT -= dt
+    const v = new THREE.Vector3(), proj = (p: V3, up = 0) => { v.set(p.x, p.y + up, p.z).project(cam); return v.z < 1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05 ? { x: (v.x * 0.5 + 0.5) * W, y: (-v.y * 0.5 + 0.5) * H } : null }
+    const font = (n: number) => { g.font = `600 ${n}px "Saira Condensed",sans-serif`; g.textAlign = 'center' }
+    const out = (t: string, x: number, y: number, c: string) => { g.lineWidth = 3; g.strokeStyle = 'rgba(15,17,12,.7)'; g.strokeText(t, x, y); g.fillStyle = c; g.fillText(t, x, y) }
+    const cp = cam.position as V3
+    if (me.alive) {
+      // társak nevei és zászlópontok
+      font(14)
+      if (!fly || d) for (const q of w.soldiers) if (q !== me && q.team === me.team && q.alive) { const l = dist(q.pos, cp); if (l < (d ? 160 : 90)) { const p = proj(q.pos, eyeH[q.stance] + 0.5); if (p) { g.globalAlpha = clamp(1.4 - l / 90, 0.35, 1); out(q.name, p.x, p.y, TEAM[q.team].css); g.globalAlpha = 1 } } }
+      if (!d) for (const f of w.flags) {
+        if (!w.canUse(me, f)) continue
+        const l = dist2(f.pos, me.pos); if (l > 320) continue
+        const p = proj(f.pos, 6.2); if (p) { font(15); out(`${f.home === me.team ? 'Vedd le' : 'Tűzd ki'} · ${Math.round(l)} m`, p.x, p.y, '#ffe9a8') }
+      }
+    }
+    // drón kamerakép: célkeretek
+    $('feed').hidden = !fly
+    if (fly) {
+      if (d) {
+        for (const q of w.soldiers) if (q.team !== me.team && q.alive && w.time - d.seen[q.id] < 0.8) {
+          const p = proj(q.pos, eyeH[q.stance] * 0.55), l = dist(q.pos, d.pos); if (!p) continue
+          const r = clamp(900 / l, 11, 70); g.strokeStyle = '#ff5f3c'; g.lineWidth = 2.5; g.beginPath()
+          for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { g.moveTo(p.x + a * r, p.y + b * r * 0.45); g.lineTo(p.x + a * r, p.y + b * r); g.lineTo(p.x + a * r * 0.45, p.y + b * r) }
+          g.stroke(); font(16); out(`${Math.round(l)} m`, p.x, p.y + r + 18, '#ff9a80')
+        }
+        g.strokeStyle = 'rgba(244,239,223,.9)'; g.lineWidth = 2; g.beginPath(); g.moveTo(W / 2 - 26, H / 2); g.lineTo(W / 2 - 8, H / 2); g.moveTo(W / 2 + 8, H / 2); g.lineTo(W / 2 + 26, H / 2); g.moveTo(W / 2, H / 2 - 6); g.lineTo(W / 2, H / 2 + 6); g.stroke()
+        const bad = Math.max(1 - d.signal, d.leafy ? 0.45 : 0, smooth(8, 0, d.battery) * 0.5)
+        this.static(W, H, 0.04 + bad * 0.75)
+      } else { g.fillStyle = '#14160f'; g.fillRect(0, 0, W, H); this.static(W, H, 0.35); font(24); out('Kapcsolódás a drónhoz…', W / 2, H / 2, '#f4efdf') }
+    } else if (me.alive) {
+      const r = 5 + (1 + me.bloom) * [7, 5, 3][me.stance] + me.speed * 2.5
+      if (cam.fov <= 60) { g.fillStyle = '#ff5f3c'; g.beginPath(); g.arc(W / 2, H / 2, 2.6, 0, 7); g.fill(); g.strokeStyle = 'rgba(255,250,235,.55)'; g.lineWidth = 1.5; g.beginPath(); g.arc(W / 2, H / 2, 20, 0, 7); g.stroke() }
+      else { g.strokeStyle = 'rgba(255,250,235,.9)'; g.lineWidth = 2; g.beginPath(); for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { g.moveTo(W / 2 + a * r, H / 2 + b * r); g.lineTo(W / 2 + a * (r + 7), H / 2 + b * (r + 7)) } g.stroke() }
+    }
+    if (this.hitT > 0) { g.strokeStyle = this.hitKill ? '#ff5f3c' : '#fff'; g.lineWidth = 2.5; g.beginPath(); for (const [a, b] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) { g.moveTo(W / 2 + a * 7, H / 2 + b * 7); g.lineTo(W / 2 + a * 15, H / 2 + b * 15) } g.stroke() }
+    // sebzés iránya
+    this.hurt = this.hurt.filter(h => (h.t -= dt) > 0)
+    for (const h of this.hurt) {
+      const dx = h.from.x - me.pos.x, dz = h.from.z - me.pos.z, a = Math.atan2(dx * Math.cos(me.yaw) - dz * Math.sin(me.yaw), -(dx * Math.sin(me.yaw) + dz * Math.cos(me.yaw)))
+      g.strokeStyle = `rgba(255,80,50,${Math.min(0.9, h.t)})`; g.lineWidth = 9; g.beginPath(); g.arc(W / 2, H / 2, 95, a - Math.PI / 2 - 0.35, a - Math.PI / 2 + 0.35); g.stroke()
+    }
+    const low = me.alive ? smooth(60, 10, me.hp) : 0
+    if (low > 0) { const q = g.createRadialGradient(W / 2, H / 2, H * 0.3, W / 2, H / 2, H * 0.85); q.addColorStop(0, 'rgba(120,20,10,0)'); q.addColorStop(1, `rgba(120,20,10,${low * 0.75})`); g.fillStyle = q; g.fillRect(0, 0, W, H) }
+
+    // ---- szöveges rész ----
+    const sc = w.score(), t = Math.max(0, C.matchTime - w.time); $('clock').textContent = `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`
+    for (const [id, n] of [['sA', sc[me.team]], ['sB', sc[1 - me.team]]] as const) [...$(id).children].forEach((e, i) => e.classList.toggle('on', i < n))
+    $('bHp').style.width = clamp(me.hp, 0, 100) + '%'; $('bHp').style.background = me.hp < 40 ? '#ff5f3c' : ''
+    $('bSt').style.width = (me.stamina / C.stamina) * 100 + '%'; $('bSt').style.opacity = me.winded ? '.4' : '1'
+    const vis = clamp(w.visibility(me) / 1.6, 0.03, 1); $('bVis').style.width = vis * 100 + '%'; $('bVis').style.background = vis > 0.55 ? '#ff5f3c' : vis > 0.25 ? '#e8c25a' : '#9cc07a'
+    $('stat').hidden = !me.alive || fly; $('ammo').hidden = !me.alive || fly; $('osd').hidden = !fly || !d
+    $('aN').textContent = String(me.ammo); $('aT').textContent = me.reload > 0 ? 'Tárazás…' : me.role === 'op' ? (me.droneCd > 0 ? `Új drón: ${Math.ceil(me.droneCd)} mp` : 'Drón kész [F]') : ''
+    if (d) {
+      const T = w.terrain, armed = w.armed(d)
+      $('oBat').textContent = `Akku ${Math.ceil((d.battery / C.battery) * 100)}%`; $('oBat').style.color = d.battery < 20 ? '#ff7a5c' : ''
+      $('oSig').textContent = `Jel ${Math.round(d.signal * 100)}%`; $('oSig').style.color = d.signal < 0.6 ? '#ff7a5c' : ''
+      $('oAlt').textContent = `${Math.round(d.pos.y - T.height(d.pos.x, d.pos.z))} m`; $('oSpd').textContent = `${Math.round(Math.hypot(d.vel.x, d.vel.y, d.vel.z) * 3.6)} km/h`
+      $('oArm').textContent = armed ? 'Éles' : 'Nem éles'; $('oArm').style.color = armed ? '#ff7a5c' : '#cfc8b3'
+    }
+    // figyelmeztetések
+    let a = '', c = ''
+    if (me.alive) {
+      const spotted = me.exposure > 0.98 && me.role === 'inf'
+      const drones = w.drones.filter(q => q.team !== me.team && dist(q.pos, me.pos) < 130)
+      const steps = me.role === 'op' && w.soldiers.some(q => q.team !== me.team && q.alive && q.speed > 0.4 && dist2(q.pos, me.pos) < (q.speed > 4.5 ? 28 : q.speed > 2.5 ? 19 : 8))
+      if (steps) { a = 'Lépéseket hallasz a közelben!'; c = '#ff7a5c' }
+      else if (this.msgT > 0) a = this.msg
+      else if (spotted) { a = 'Észrevettek'; c = '#ff7a5c' }
+      else if (drones.length && !fly && Math.abs(me.pos.z) < C.zone) { a = 'Drónt hallasz'; c = '#ffd98a' }
+      else if (d && d.signal < 0.6) { a = 'Gyenge jel, fordulj vissza'; c = '#ff7a5c' }
+      else if (d && !w.armed(d)) a = 'Repülj a halálzóna fölé'
+    }
+    if ($('alert').textContent !== a) $('alert').textContent = a
+    $('alert').style.color = c
+    const f = me.alive && !fly ? w.flags.find(q => dist2(q.pos, me.pos) < C.flagRadius && w.canUse(me, q)) : null
+    $('use').hidden = !f
+    if (f) { $('useT').textContent = me.useFlag >= 0 ? (f.up ? 'Zászló levétele…' : 'Zászló kitűzése…') : `Tartsd nyomva az E gombot: ${f.up ? 'zászló levétele' : 'zászló kitűzése'}`; $('useB').style.width = (me.use / C.flagTime) * 100 + '%' }
+    $('dead').hidden = me.alive
+    if (!me.alive) {
+      $('dT').textContent = this.killer || 'Elestél'; $('dS').textContent = `Újraéledés ${Math.max(0, Math.ceil(me.respawn))} mp múlva. Válassz szerepet:`
+      document.querySelectorAll<HTMLElement>('#dead button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.r === me.nextRole)))
+    }
+    if ((this.miniT -= dt) <= 0) { this.miniT = 0.07; const m = $<HTMLCanvasElement>('mini'), p = (d ?? me).pos, s = side(me.team); this.drawMap(m.getContext('2d')!, 360, 360, p.x * s, p.z * s, 360 / 260, 2) }
+  }
+  private static(W: number, H: number, a: number) {
+    const g = this.g; g.save(); g.globalAlpha = clamp(a, 0, 0.95); g.imageSmoothingEnabled = false
+    const S = 384, ox = -Math.random() * S, oy = -Math.random() * S
+    for (let y = oy; y < H; y += S) for (let x = ox; x < W; x += S) g.drawImage(this.noise, x, y, S, S)
+    if (a > 0.3) for (let i = 0; i < 4; i++) { g.fillStyle = 'rgba(230,230,220,.5)'; g.fillRect(0, Math.random() * H, W, Math.random() * 14) }
+    g.restore()
+  }
+  table() {
+    const rows = [...this.w.soldiers].sort((a, b) => b.kills + b.flags * 3 - a.kills - a.flags * 3)
+    return ([this.me.team, 1 - this.me.team] as Team[]).map(t => `<table><thead><tr><th style="color:${TEAM[t].css};font-weight:700">${TEAM[t].name}</th><th>Kiiktatás</th><th>Drón</th><th>Zászló</th><th>Halál</th></tr></thead><tbody>` +
+      rows.filter(s => s.team === t).map(s => `<tr class="${s === this.me ? 'me' : ''}"><td>${s.name}${s.role === 'op' ? ' (drónos)' : ''}</td><td>${s.kills}</td><td>${s.droneKills}</td><td>${s.flags}</td><td>${s.deaths}</td></tr>`).join('') + '</tbody></table>').join('<br>')
+  }
+}
