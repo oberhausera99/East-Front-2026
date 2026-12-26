@@ -100,7 +100,7 @@ export class Brain {
     if (this.alarm > 0 && this.alarmAt) { this.turn(yawTo(s.pos, this.alarmAt), 0, dt, 5); if (this.alarm > 2.8) { c.stance = 1; return } }
     // 2. drónveszély
     let dr: Drone | null = null, dd = 95
-    for (const d of w.drones) if (d.team !== s.team) { const l = dist(d.pos, s.pos); if (l < dd) { dd = l; dr = d } }
+    for (const d of w.drones) if (d.team !== s.team && !d.falling) { const l = dist(d.pos, s.pos); if (l < dd) { dd = l; dr = d } }
     if (dr && Math.abs(s.pos.z) < C.zone) {
       const known = dr.aw[s.id] >= 1, close = -((dr.vel.x * (dr.pos.x - s.pos.x) + dr.vel.y * (dr.pos.y - s.pos.y) + dr.vel.z * (dr.pos.z - s.pos.z)) / Math.max(1, dd))
       if (known && dd < 70 && w.terrain.sight(eye(s), dr.pos) > 0.3) {
@@ -228,7 +228,7 @@ export class Brain {
       let bd = 1e9
       for (const q of w.soldiers) if (q.team !== s.team && q.alive && w.time - d.seen[q.id] < 0.4 && Math.abs(q.pos.z) < C.zone - 3) { const l = dist(q.pos, d.pos); if (l < bd) { bd = l; t = q; this.hunt = q.id; this.aimT = 0 } }
       // egy társ drónja által jelzett célpont felé fordul
-      if (!t) for (const o of w.drones) if (o !== d && o.team === d.team) for (const q of w.soldiers)
+      if (!t) for (const o of w.drones) if (o !== d && !o.falling && o.team === d.team) for (const q of w.soldiers)
         if (q.team !== s.team && q.alive && w.time - o.seen[q.id] < 1 && dist2(q.pos, d.pos) < 260 && q.pos.z * sd > -C.signalFade) this.patrol = { ...q.pos }
     }
     if (t) {
@@ -239,7 +239,7 @@ export class Brain {
       this.turn(yawTo(d.pos, q) + this.errA, Math.atan2(q.y - d.pos.y, hor) + this.errP, dt, 4 * sk)
       if (this.aimT < 0.7 / sk) return
       c.mz = L < 18 ? 0.75 : 1
-      if (dist(d.pos, { x: t.pos.x, y: t.pos.y + 0.7, z: t.pos.z }) < 2.4 && w.armed(d)) c.fire = true
+      if (dist(d.pos, { x: t.pos.x, y: t.pos.y + 0.7, z: t.pos.z }) < 3.6 && w.armed(d)) c.fire = true
       return
     }
     // járőrözés a saját térfél fölött

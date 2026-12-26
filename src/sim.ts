@@ -22,7 +22,7 @@ export type Soldier = {
 }
 export type Drone = {
   id: number; team: Team; owner: Soldier; pos: V3; vel: V3; yaw: number; pitch: number
-  hp: number; battery: number; signal: number; alive: boolean; aw: Float32Array; seen: Float32Array; tick: number; leafy: boolean
+  hp: number; battery: number; signal: number; alive: boolean; aw: Float32Array; seen: Float32Array; tick: number; leafy: boolean; falling: boolean
 }
 export type Flag = { idx: number; home: Team; pos: V3; up: boolean; progress: number; by: number }
 export type Ev =
@@ -30,6 +30,7 @@ export type Ev =
   | { t: 'boom'; pos: V3; armed: boolean }
   | { t: 'kill'; killer: Soldier | null; victim: Soldier; how: 'gun' | 'head' | 'drone' }
   | { t: 'down'; by: Soldier; drone: Drone }
+  | { t: 'lost'; drone: Drone; why: 'battery' | 'signal' }
   | { t: 'hit'; by: Soldier; at: V3; victim: Soldier | null }
   | { t: 'hurt'; victim: Soldier; from: V3 }
   | { t: 'flag'; flag: Flag; who: Soldier }
@@ -148,7 +149,7 @@ export class World {
         if (facing) {
           const see = this.terrain.sight(from, mid(s))
           if (see > 0.02) {
-            const k = air ? 2.1 : 1.6
+            const k = air ? C.airSense : 1.6
             rate = near ? 4 : this.visibility(s) * Math.sqrt(see) * Math.pow(1 - d / range, 1.1) * 2.3 * k
           }
         }
@@ -177,7 +178,8 @@ export class World {
       this.control(s, cmd, dt)
       if ((this.tick + s.id) % 8 === 0 && s.alive && s.mode === 'foot' && !s.human) this.observe(s, eye(s), s.team, false, s.yaw, dt * 8)
     }
-    for (const d of this.drones) if (d.alive && (this.tick + d.id) % 6 === 0) this.observe(d, d.pos, d.team, true, 0, dt * 6)
+    for (const d of this.drones) if (d.falling) this.fall(d, dt)
+    for (const d of this.drones) if (d.alive && !d.falling && (this.tick + d.id) % 6 === 0) this.observe(d, d.pos, d.team, true, 0, dt * 6)
     this.drones = this.drones.filter(d => d.alive)
     for (const f of this.flags) if (f.by >= 0) {
       const s = this.soldiers[f.by]
@@ -256,9 +258,9 @@ export class World {
       if (h && h.t < t) { t = h.t; victim = q; head = h.head }
     }
     for (const q of this.drones) {
-      if (q.team === s.team || !q.alive) continue
+      if (q.team === s.team || !q.alive || q.falling) continue
       const w = (q.pos.x - o.x) * d.x + (q.pos.y - o.y) * d.y + (q.pos.z - o.z) * d.z
-      if (w > 0 && w < t && Math.hypot(q.pos.x - o.x - d.x * w, q.pos.y - o.y - d.y * w, q.pos.z - o.z - d.z * w) < 0.5) { t = w; victim = null; drone = q }
+      if (w > 0 && w < t && Math.hypot(q.pos.x - o.x - d.x * w, q.pos.y - o.y - d.y * w, q.pos.z - o.z - d.z * w) < C.droneRadius) { t = w; victim = null; drone = q }
     }
     const to = v3(o.x + d.x * t, o.y + d.y * t, o.z + d.z * t)
     this.events.push({ t: 'shot', who: s, from: o, to, hit: t < C.bulletRange })
@@ -266,7 +268,7 @@ export class World {
     if (drone) {
       this.events.push({ t: 'hit', by: s, at: to, victim: null })
       drone.hp -= C.bulletDmg
-      if (drone.hp <= 0) { s.droneKills++; this.events.push({ t: 'down', by: s, drone }); this.killDrone(drone, true) }
+      if (drone.hp <= 0) { s.droneKills++; this.events.push({ t: 'down', by: s, drone }); this.drop(drone) }
     }
   }
 
@@ -279,7 +281,7 @@ export class World {
     v.alive = false; v.deaths++; v.respawn = v.nextRole === 'op' ? C.respawnOp : C.respawnInf
     if (by && by !== v) by.kills++
     this.events.push({ t: 'kill', killer: by, victim: v, how })
-    if (v.drone) this.killDrone(v.drone, false)
+    if (v.drone) this.drop(v.drone)
     v.mode = 'foot'; v.useFlag = -1; v.use = 0
   }
 
@@ -298,15 +300,31 @@ export class World {
   canUse(s: Soldier, f: Flag) { return f.home === s.team ? f.up : !f.up }
 
   private leaveDrone(s: Soldier) {
-    if (s.drone) this.killDrone(s.drone, false)
+    if (s.drone) this.drop(s.drone)
     s.mode = 'foot'; s.goggles = 0
   }
   private killDrone(d: Drone, explode: boolean) {
     if (!d.alive) return
     d.alive = false
     this.events.push({ t: 'boom', pos: { ...d.pos }, armed: explode })
+    this.release(d)
+  }
+  private release(d: Drone) {
     const o = d.owner
+    if (o.drone !== d) return
     o.drone = null; o.droneCd = C.droneReload; o.mode = 'foot'
+  }
+  /** Elveszett az irányítás (lelőtték, lemerült, magára hagyták): zuhan, és becsapódáskor robban. */
+  private drop(d: Drone) {
+    if (d.falling || !d.alive) return
+    d.falling = true
+    this.release(d)
+  }
+  private fall(d: Drone, dt: number) {
+    d.vel.y -= 11 * dt; d.vel.x *= 1 - dt * 0.25; d.vel.z *= 1 - dt * 0.25; d.yaw += dt * 9
+    const v = Math.hypot(d.vel.x, d.vel.y, d.vel.z), u = v3(d.vel.x / v, d.vel.y / v, d.vel.z / v), hit = this.terrain.ray(d.pos, u, v * dt + 0.2), go = Math.min(v * dt, Math.max(0, hit.t - 0.1))
+    d.pos.x += u.x * go; d.pos.y += u.y * go; d.pos.z += u.z * go
+    if (hit.t < v * dt + 0.19 || d.pos.y < this.terrain.height(d.pos.x, d.pos.z) + 0.15) this.detonate(d)
   }
 
   private pilot(s: Soldier, c: Cmd, dt: number) {
@@ -317,7 +335,7 @@ export class World {
       const n = this.soldiers.length
       s.drone = {
         id: ++this.droneId, team: s.team, owner: s, pos: v3(s.pos.x, s.pos.y + 5, s.pos.z), vel: v3(0, 6, 0), yaw: s.yaw, pitch: 0, hp: C.droneHp, battery: C.battery,
-        signal: 1, alive: true, aw: new Float32Array(n), seen: new Float32Array(n).fill(-99), tick: 0, leafy: false,
+        signal: 1, alive: true, aw: new Float32Array(n), seen: new Float32Array(n).fill(-99), tick: 0, leafy: false, falling: false,
       }
       this.drones.push(s.drone)
       this.events.push({ t: 'launch', who: s })
@@ -350,7 +368,7 @@ export class World {
     d.pos.z = sd * Math.min(d.pos.z * sd, C.zone + C.safe)
     if (d.pos.y < T.height(d.pos.x, d.pos.z) + 0.1) crash = true
     d.signal = 1 - smooth(C.signalFade, C.signalLost, -d.pos.z * sd)
-    if (d.signal <= 0.01 || d.battery <= 0) { this.killDrone(d, false); return }
+    if (d.signal <= 0.01 || d.battery <= 0) { this.events.push({ t: 'lost', drone: d, why: d.battery <= 0 ? 'battery' : 'signal' }); this.drop(d); return }
     if (c.fire || crash) this.detonate(d)
   }
 
@@ -362,11 +380,17 @@ export class World {
     if (!live) return
     for (const s of this.soldiers) {
       if (!s.alive || s.team === d.team || Math.abs(s.pos.z) > C.zone) continue
-      const m = mid(s), r = dist(m, d.pos)
+      const r = dist(mid(s), d.pos)
       if (r > C.blast) continue
-      let dmg = r < C.blastKill ? 150 : 125 * (1 - (r - C.blastKill) / (C.blast - C.blastKill))
-      if (r >= C.blastKill) { if (s.stance === 2) dmg *= 0.7; if (this.terrain.sight(v3(d.pos.x, d.pos.y + 0.3, d.pos.z), m) === 0) dmg *= 0.25 }
-      this.hurt(s, dmg, d.owner, 'drone', d.pos)
+      // A repeszek egyenes vonalban szállnak: a test három pontjából annyi sérül, amennyit nem véd fedezék.
+      const from = v3(d.pos.x, d.pos.y + 0.4, d.pos.z), h = eyeH[s.stance]
+      let open = 0
+      for (const k of [0.3, 0.65, 1]) if (this.terrain.sight(from, v3(s.pos.x, s.pos.y + h * k, s.pos.z)) > 0) open += 1 / 3
+      const k = clamp((r - C.blastKill) / (C.blast - C.blastKill), 0, 1)
+      let dmg = (k === 0 ? 170 : 15 + 125 * (1 - k)) * open
+      if (s.stance === 2 && k > 0) dmg *= 0.6
+      if (r < 3) dmg = Math.max(dmg, 45) // a lökéshullám fedezék mögött is sebez
+      if (dmg > 1) this.hurt(s, dmg, d.owner, 'drone', d.pos)
     }
   }
 }

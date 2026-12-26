@@ -29,3 +29,16 @@ npm run sim      # bot–bot meccsek grafika nélkül (npm run sim -- <meccsek> 
 | `src/hud.ts`, `src/input.ts`, `src/audio.ts`, `src/main.ts` | Kijelzők, irányítás, hang, menü és játékciklus |
 
 A játékosok és a botok ugyanazon a `Cmd` típuson keresztül irányítanak: többjátékos módban ezt kell majd a hálózaton átküldeni.
+
+## Frissítés kiadása
+
+Az asztali program indításkor a `main` ág `update/` mappáját nézi, és csak az új játékfájlt (kb. 1 MB) tölti le,
+ellenőrzőösszeggel. Kiadáshoz növeld a `version` értékét a `package.json`-ban, majd:
+
+```bash
+npm run update
+```
+
+A megváltozott `update/` mappát a `main` ágra kell feltölteni. Új teljes csomag csak akkor kell, ha a `desktop/main.cjs` vagy az Electron változik.
+
+Ellenőrzések: `node test/drone.ts` (a drón szabályai), `xvfb-run -a node test/updater.cjs <program>` (a frissítő).

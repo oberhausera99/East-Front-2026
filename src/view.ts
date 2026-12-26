@@ -248,6 +248,7 @@ export class View {
       for (let i = 0; i < 14; i++) fx.add(x + r(), y + r(), z + r(), r() * 9, r() * 7 + 2, r() * 9, 0.28 + Math.random() * 0.25, 1.2, 4, i % 2 ? 0xffb347 : 0xff6a1f, 1)
       for (let i = 0; i < 18; i++) fx.add(x + r() * 2, y + r(), z + r() * 2, r() * 7, 2 + Math.random() * 4, r() * 7, 2 + Math.random() * 2.5, 1.6, 6.5, i % 3 ? 0x3b3630 : 0x6a5f50, 0.6)
       for (let i = 0; i < 26; i++) fx.add(x, y, z, r() * 22, 4 + Math.random() * 12, r() * 22, 1.3, 0.2, 0.12, 0x33271d, 1, 14)
+      for (let i = 0; i < 44; i++) { const a = Math.random() * 6.28, s = 35 + Math.random() * 35; fx.add(x, y + 0.3, z, Math.cos(a) * s, Math.random() * 14 - 1, Math.sin(a) * s, 0.35, 0.16, 0.05, 0xffdf9a, 1, 5) } // repeszek
       this.flash.position.set(x, y + 1, z); this.flash.intensity = 900
       this.shake = Math.max(this.shake, clamp(1.4 - this.cam.position.distanceTo(new THREE.Vector3(x, y, z)) / 45, 0, 1))
     } else if (e.t === 'kill') for (let i = 0; i < 5; i++) fx.add(e.victim.pos.x, e.victim.pos.y + 1, e.victim.pos.z, r() * 2, r() * 2, r() * 2, 0.5, 0.2, 0.9, 0x5a2a22, 0.6)
@@ -319,6 +320,7 @@ export class View {
     const live = new Set<number>()
     for (const d of w.drones) {
       live.add(d.id)
+      if (d.falling && Math.random() < dt * 40) this.fx.add(d.pos.x, d.pos.y, d.pos.z, 0, 0.8, 0, 1.4, 0.3, 1.5, 0x2a2724, 0.6)
       let r = this.drones.get(d.id)
       if (!r) { r = droneRig(d.team); this.scene.add(r.root); this.drones.set(d.id, r) }
       r.root.visible = d !== drone; r.root.position.set(d.pos.x, d.pos.y, d.pos.z); r.root.rotation.y = d.yaw

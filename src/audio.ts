@@ -54,12 +54,13 @@ export class Sound {
   }
   update(w: World, me: Soldier | null, ear: V3, yaw: number) {
     const c = this.ctx; if (!c) return
-    const t = c.currentTime, own = me?.drone ?? null
-    const near = w.drones.map(d => ({ d, a: this.at(d.pos, ear, yaw, 26) })).sort((a, b) => a.a.d - b.a.d)
+    const t = c.currentTime
+    // a kezelő szemüvegben, a drónja nélkül hallgatózik: repülés közben nincs motorzúgás
+    const near = (me?.mode === 'drone' ? [] : w.drones).map(d => ({ d, a: this.at(d.pos, ear, yaw, 26) })).sort((a, b) => a.a.d - b.a.d)
     this.hum.forEach((h, i) => {
-      const n = near[i], mine = n && n.d === own
-      h.g.gain.setTargetAtTime(n ? (mine ? 0.035 : n.a.v * 0.3) : 0, t, 0.06)
-      if (n) { h.p.pan.setTargetAtTime(mine ? 0 : n.a.pan, t, 0.06); const sp = Math.hypot(n.d.vel.x, n.d.vel.y, n.d.vel.z), f = (165 + sp * 5) * (1 + (n.d.id % 5) * 0.03); h.o.forEach((o, k) => o.frequency.setTargetAtTime(f * [1, 1.013, 2.02][k], t, 0.08)); h.f.frequency.setTargetAtTime(500 + 3000 * n.a.v, t, 0.1) }
+      const n = near[i]
+      h.g.gain.setTargetAtTime(n ? n.a.v * 0.1 : 0, t, 0.06)
+      if (n) { h.p.pan.setTargetAtTime(n.a.pan, t, 0.06); const sp = Math.hypot(n.d.vel.x, n.d.vel.y, n.d.vel.z), f = (105 + sp * 2.6) * (1 + (n.d.id % 5) * 0.03); h.o.forEach((o, k) => o.frequency.setTargetAtTime(f * [1, 1.013, 2.02][k], t, 0.08)); h.f.frequency.setTargetAtTime(350 + 900 * n.a.v, t, 0.1) }
     })
     // lépések: drónozás közben is a kezelő füle számít
     if (me) for (const s of w.soldiers) {

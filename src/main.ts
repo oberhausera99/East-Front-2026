@@ -17,6 +17,7 @@ import { Hud, $ } from './hud.ts'
 import { Input } from './input.ts'
 import { Sound } from './audio.ts'
 
+declare const __VERSION__: string
 const gl = $<HTMLCanvasElement>('gl')
 const renderer = new THREE.WebGLRenderer({ canvas: gl, antialias: true, powerPreference: 'high-performance' })
 renderer.shadowMap.enabled = true
@@ -39,6 +40,7 @@ addEventListener('resize', resize)
 // Az asztali ablakban a Ctrl is használható; böngészőben a Ctrl+W bezárná a lapot.
 const desktop = navigator.userAgent.includes('Electron')
 input.ctrl = desktop
+$('ver').textContent = `Verzió: ${__VERSION__}`
 $('quit').hidden = !desktop
 $('quit').addEventListener('click', () => window.close())
 

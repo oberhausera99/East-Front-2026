@@ -21,10 +21,11 @@ export const C = {
   spread: [0.024, 0.0105, 0.006],               // szórás állva / guggolva / hasalva
   mag: 100, fireRate: 10, reload: 3.6, bulletDmg: 26, headDmg: 70, bulletRange: 420,
 
-  droneSpeed: 27, droneTurbo: 38, droneAccel: 2.4, droneHp: 50,
-  battery: 110, droneReload: 11, goggles: 1.2,
+  droneSpeed: 27, droneTurbo: 38, droneAccel: 2.4, droneHp: 75, droneRadius: 0.36,   // 3 találat; kicsi célpont
+  battery: 110, droneReload: 18, goggles: 1.2,
   signalFade: 60, signalLost: 220,   // ennyivel a frontvonalon túl gyengül / szakad meg a jel
-  blast: 7, blastKill: 2.6,
+  blast: 16, blastKill: 5,          // repeszhatás: eddig sebez / eddig biztosan halálos (fedezék nélkül)
+  airSense: 0.95,    // milyen gyorsan veszi észre a drón a katonát
   airView: 135, groundView: 150,     // észlelési távolságok
 }
 export type Team = 0 | 1

@@ -1,6 +1,6 @@
 {
   "name": "halalzona",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,7 +8,8 @@
     "build": "tsc --noEmit && vite build",
     "sim": "node test/sim.ts",
     "desktop": "npm run build && electron .",
-    "package": "npm run build && node desktop/package.cjs"
+    "package": "npm run build && node desktop/package.cjs",
+    "update": "npm run build && node desktop/release-update.cjs"
   },
   "dependencies": {
     "@fontsource/saira": "^6.0.0",

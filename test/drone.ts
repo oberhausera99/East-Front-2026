@@ -1,0 +1,35 @@
+// A drón szabályai: repesz, fedezék, több találat, lezuhanáskor robbanás.
+import assert from 'node:assert'
+import { World, emptyCmd, dirOf, yawTo, type Cmd, type Soldier } from '../src/sim.ts'
+import { C } from '../src/config.ts'
+const w = new World(42), op = w.soldiers.find(s => s.team === 1 && s.role === 'op')!, me = w.soldiers.find(s => s.team === 0 && s.role === 'inf')!
+for (const s of w.soldiers) { s.brain.think = () => emptyCmd(); if (s !== me && s !== op) { s.alive = false; s.respawn = 1e9 } }
+const cmds = new Map<number, Cmd>(); op.human = me.human = true
+const run = (n: number) => { for (let i = 0; i < n; i++) w.step(1 / 30, cmds) }
+const launch = () => { op.droneCd = 0; op.droneKey = false; cmds.set(op.id, { ...emptyCmd(), drone: true }); run(45); cmds.set(op.id, emptyCmd()); run(1); assert(op.drone); return op.drone! }
+const T = w.terrain
+// sík, nyílt hely a halálzónában
+let spot = { x: 0, z: 0 }
+find: for (let z = 60; z < 500; z += 5) for (let x = -300; x < 300; x += 5) {
+  let ok = T.isFree(x, z, 20) && T.isFree(x + 12, z, 8); const h = T.height(x, z)
+  for (let a = 0; a < 16 && ok; a++) for (const r of [4, 9, 14]) { const X = x + Math.cos(a) * r, Z = z + Math.sin(a) * r; if (Math.abs(T.height(X, Z) - h) > 0.35 || T.treesNear(X, Z).length) ok = false }
+  if (ok) { spot = { x, z }; break find }
+}
+assert(spot.z, 'nincs sík hely')
+const place = (s: Soldier) => { Object.assign(s, { alive: true, hp: 100, shield: 0, stance: 0, hurtAt: w.time }); Object.assign(s.pos, { x: spot.x, z: spot.z, y: T.height(spot.x, spot.z) }) }
+const blast = (r: number, stance: 0 | 2 = 0) => { const d = launch(); place(me); me.stance = stance; Object.assign(d.pos, { x: spot.x + r, z: spot.z, y: T.height(spot.x + r, spot.z) + 1 }); w.detonate(d); return 100 - me.hp }
+const open = [3, 5, 8, 11, 14, 18].map(r => Math.round(blast(r))); console.log('sebzés nyílt terepen 3/5/8/11/14/18 m:', open.join(' / '), '| hasalva 8 m:', Math.round(blast(8, 2)))
+assert(open[1] >= 100 && open[2] > 80 && open[4] > 10 && open[5] === 0)
+T.boxes.push({ x: spot.x + 1.5, z: spot.z, y0: -5, y1: T.height(spot.x, spot.z) + 2.5, hw: 0.3, hd: 3, kind: 'wall' })
+const cov = [5, 8].map(r => blast(r)); console.log('fal mögött 5/8 m:', cov.join(' / ')); assert(cov.every(v => v === 0)); T.boxes.pop()
+// lelövés: több találat, majd zuhanás és robbanás
+const d = launch(); place(me); Object.assign(d.pos, { x: spot.x + 3, z: spot.z, y: me.pos.y + 25 }); d.vel.x = d.vel.y = d.vel.z = 0
+let hits = 0, boom = false, down = false; w.events.length = 0
+for (let i = 0; i < 900 && !boom; i++) {
+  const e = { x: me.pos.x, y: me.pos.y + 1.65, z: me.pos.z }
+  cmds.set(me.id, { ...emptyCmd(), fire: !down, ads: true, yaw: yawTo(e, d.pos), pitch: Math.atan2(d.pos.y - e.y, Math.hypot(d.pos.x - e.x, d.pos.z - e.z)) }); me.ammo = 100
+  run(1); for (const q of w.events) { if (q.t === 'hit' && !q.victim) hits++; if (q.t === 'down') { down = true; assert(d.alive && d.falling && !op.drone) } if (q.t === 'boom') boom = q.armed } w.events.length = 0
+}
+console.log({ hits, down, boom, 'a lezuhanó drón sebzése': Math.round(100 - me.hp) })
+assert(hits === 3 && down && boom && me.hp < 100 && d.pos.y - T.height(d.pos.x, d.pos.z) < 1.5); void dirOf; void C
+console.log('rendben')

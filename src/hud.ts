@@ -42,7 +42,8 @@ export class Hud {
       if (k) this.line(k === me ? `Találat: ${e.victim.name} kiesett` : e.victim === me ? `${the(k.name)} ${how} a katonádat` : `${k.name} › ${e.victim.name}`, TEAM[k.team].css)
       if (k === me) { this.hitT = 0.4; this.hitKill = true; if (e.how === 'drone') this.say('Telitalálat', 2) }
       if (e.victim === me) this.killer = k ? (e.how === 'drone' ? `${k.name} drónja talált el` : `${k.name} lőtt le`) : ''
-    } else if (e.t === 'down') { this.line(e.by === me ? 'Lelőttél egy drónt' : `${e.by.name} lelőtt egy drónt`, TEAM[e.by.team].css); if (e.by === me) this.say('Drón lelőve', 1.6) }
+    } else if (e.t === 'down') { this.line(e.by === me ? 'Lelőttél egy drónt' : `${e.by.name} lelőtt egy drónt`, TEAM[e.by.team].css); if (e.by === me) this.say('Drón lelőve, vigyázz, ahol becsapódik!', 2); if (e.drone.owner === me) this.say('Lelőtték a drónodat', 2.5) }
+    else if (e.t === 'lost' && e.drone.owner === me) this.say(e.why === 'battery' ? 'Lemerült a drón' : 'Megszakadt a jel', 2.5)
     else if (e.t === 'boom' && me.mode === 'foot' && me.role === 'op' && me.alive) { /* a drónvesztést az üzenet a cd-ből mutatja */ }
     else if (e.t === 'flag') {
       const s = this.w.score(), mine = e.who.team === me.team
@@ -81,7 +82,7 @@ export class Hud {
     }
     for (const q of w.soldiers) {
       if (!q.alive || q === me) continue
-      if (q.team === me.team) { dot(q.pos, 3, TEAM[q.team].css); if (names) { g.font = `600 ${12 * u}px "Saira Condensed",sans-serif`; g.textAlign = 'left'; g.lineWidth = 3 * u; g.strokeStyle = '#14160f'; g.strokeText(q.name, X(q.pos) + 6 * u, Y(q.pos) + 4 * u); g.fillText(q.name, X(q.pos) + 6 * u, Y(q.pos) + 4 * u) } } else if (this.known(q, 1.5)) dot(q.pos, 4, TEAM[q.team].css)
+      if (q.team === me.team) { dot(q.pos, 3, TEAM[q.team].css); if (names) { g.font = `600 ${12 * u}px "Saira Condensed",sans-serif`; g.textAlign = 'left'; g.lineWidth = 3 * u; g.strokeStyle = '#14160f'; g.strokeText(q.name, X(q.pos) + 6 * u, Y(q.pos) + 4 * u); g.fillText(q.name, X(q.pos) + 6 * u, Y(q.pos) + 4 * u) } } else if (this.known(q, 1.5) || this.radio(q)) dot(q.pos, 4, TEAM[q.team].css)
     }
     for (const d of w.drones) {
       if (d.team !== me.team && dist2(d.pos, me.pos) > 110) continue
@@ -95,6 +96,10 @@ export class Hud {
     const w = this.w, m = this.me.team
     return w.drones.some(d => d.team === m && w.time - d.seen[q.id] < t) || w.soldiers.some(o => o.team === m && o.alive && w.time - o.seen[q.id] < t)
   }
+  /** Gyalogosként az ellenség hátországában vagyunk-e. */
+  private deep() { const m = this.me; return m.alive && m.role === 'inf' && m.pos.z * side(m.team) < -C.zone }
+  /** Az ellenséges hátországban rádiójel alapján bemért ellenfél. */
+  private radio(q: Soldier) { return this.deep() && q.alive && q.team !== this.me.team && q.pos.z * side(q.team) > C.zone }
   bigMap() {
     const c = $<HTMLCanvasElement>('mapC'), h = Math.min(innerHeight * 0.94, innerWidth * 0.96 * 2.125), d = Math.min(2, devicePixelRatio || 1)
     c.width = (h / 2.125) * d; c.height = h * d; c.style.height = h + 'px'
@@ -113,14 +118,14 @@ export class Hud {
     const cp = cam.position as V3
     if (me.alive) {
       // társak nevei és zászlópontok
-      const css = TEAM[me.team].css
-      const tag = (at: V3, up: number, name: string, l: number) => {
+      const tag = (at: V3, up: number, name: string, l: number, css = TEAM[me.team].css) => {
         const p = proj(at, up); if (!p) return
         g.globalAlpha = clamp(1.25 - l / 400, 0.5, 1); font(l < 60 ? 18 : 15); out(l < 40 ? name : `${name} · ${Math.round(l)} m`, p.x, p.y - 11, css)
         g.beginPath(); g.moveTo(p.x - 6, p.y - 6); g.lineTo(p.x + 6, p.y - 6); g.lineTo(p.x, p.y + 2); g.closePath(); g.fillStyle = css; g.strokeStyle = 'rgba(15,17,12,.7)'; g.lineWidth = 2; g.stroke(); g.fill(); g.globalAlpha = 1
       }
       if (!fly || d) for (const q of w.soldiers) if (q !== me && q.team === me.team && q.alive) { const l = dist(q.pos, cp); if (l < 400) tag(q.pos, eyeH[q.stance] + 0.45, q.name, l) }
-      if (!fly) for (const q of w.drones) if (q.team === me.team) { const l = dist(q.pos, cp); if (l < 200) tag(q.pos, 0.6, 'Saját drón', l) }
+      if (!fly && this.deep()) for (const q of w.soldiers) if (this.radio(q)) tag(q.pos, eyeH[q.stance] + 0.45, q.name + (q.role === 'op' ? ' (drónkezelő)' : ''), dist(q.pos, cp), TEAM[q.team].css)
+      if (!fly) for (const q of w.drones) if (!q.falling && q.team === me.team) { const l = dist(q.pos, cp); if (l < 200) tag(q.pos, 0.6, 'Saját drón', l) }
       if (!d) for (const f of w.flags) {
         if (!w.canUse(me, f)) continue
         const l = dist2(f.pos, me.pos); if (l > 320) continue
@@ -180,7 +185,7 @@ export class Hud {
     let a = '', c = ''
     if (me.alive) {
       const spotted = me.exposure > 0.98 && me.role === 'inf'
-      const drones = w.drones.filter(q => q.team !== me.team && dist(q.pos, me.pos) < 130)
+      const drones = w.drones.filter(q => !q.falling && q.team !== me.team && dist(q.pos, me.pos) < 130)
       const steps = me.role === 'op' && w.soldiers.some(q => q.team !== me.team && q.alive && q.speed > 0.4 && dist2(q.pos, me.pos) < (q.speed > 4.5 ? 28 : q.speed > 2.5 ? 19 : 8))
       if (steps) { a = 'Lépéseket hallasz a közelben!'; c = '#ff7a5c' }
       else if (this.msgT > 0) a = this.msg
