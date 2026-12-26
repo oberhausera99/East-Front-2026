@@ -22,13 +22,15 @@ export type Tree = { x: number; y: number; z: number; r: number; h: number; cr: 
 export type BoxKind = 'house' | 'ceiling' | 'roof' | 'crate' | 'wall' | 'sandbag' | 'wreck'
 export type Box = { x: number; z: number; y0: number; y1: number; hw: number; hd: number; kind: BoxKind; src?: string; seg?: number; hp?: number }
 /** Egy rombolás következménye: src melyik tárgyat kell újrarajzolni (h: ház, b: önálló doboz), tree: kidőlt fa. */
-export type Break = { pos: V3; kind: BoxKind | 'tree'; n: number; src?: string; tree?: number; dx: number; dz: number; collapse?: House }
+export type Break = { pos: V3; kind: BoxKind | 'tree' | 'ground'; n: number; cells?: number[]; src?: string; tree?: number; dx: number; dz: number; collapse?: House }
 export type Hit = { t: number; clear: number; box?: Box; tree?: number }
 /** Bejárható ház: falak ajtó- és ablaknyílásokkal, födém, tető. A doors pontok az ajtók közepe. */
 export type House = { x: number; z: number; y: number; h: number; hw: number; hd: number; along: boolean; parts: Box[]; doors: { x: number; z: number; nx: number; nz: number }[]; solid: number; down?: boolean }
 export type Post = { x: number; y: number; z: number; team: 0 | 1 }
 
 const CELL = 4, HASH = 8
+/** Ennyi részre oszlik egy cella oldala, ha kráter kerül bele. */
+export const SUB = 8
 const X0 = -520, Z0 = -960, NX = 261, NZ = 481
 
 export class Terrain {
@@ -42,6 +44,10 @@ export class Terrain {
   boxes: Box[] = []
   houses: House[] = []
   posts: Post[] = []
+  /** Zászlóhelyek: ezek alól nem robban ki a talaj. */
+  keep: V3[] = []
+  /** Kráterek: a 4 méteres cellák fél méteres finomítása. pitAt: cella -> sorszám a pits tömbben (0: ép). */
+  pitAt = new Int16Array(NX * NZ); pits: Float32Array[] = [new Float32Array(0)]
   private hash = new Map<number, number[]>()
   private stamp: Int32Array
   private stampN = 0
@@ -206,7 +212,16 @@ export class Terrain {
     const i = clamp(Math.round((x - X0) / CELL), 0, NX - 1), j = clamp(Math.round((z - Z0) / CELL), 0, NZ - 1)
     return a[j * NX + i]
   }
-  height(x: number, z: number) {
+  height(x: number, z: number) { return this.pits.length > 1 ? this.base(x, z) + this.pit(x, z) : this.base(x, z) }
+  /** A kráterek miatti magasságkülönbség egy ponton. */
+  pit(x: number, z: number) {
+    const u = clamp((x - X0) / CELL, 0, NX - 1.001), v = clamp((z - Z0) / CELL, 0, NZ - 1.001), i = Math.floor(u), j = Math.floor(v), n = this.pitAt[j * NX + i]
+    if (!n) return 0
+    const o = this.pits[n], a = (u - i) * SUB, b = (v - j) * SUB, p = Math.floor(a), q = Math.floor(b), fx = a - p, fz = b - q, k = q * (SUB + 1) + p, B = o[k + 1], C2 = o[k + SUB + 1]
+    if (fx + fz < 1) return o[k] + (B - o[k]) * fx + (C2 - o[k]) * fz
+    const D = o[k + SUB + 2]; return D + (C2 - D) * (1 - fx) + (B - D) * (1 - fz)
+  }
+  private base(x: number, z: number) {
     const u = clamp((x - X0) / CELL, 0, NX - 1.001), v = clamp((z - Z0) / CELL, 0, NZ - 1.001)
     const i = Math.floor(u), j = Math.floor(v), fx = u - i, fz = v - j, k = j * NX + i
     const b = this.h[k + 1], c = this.h[k + NX]
@@ -339,9 +354,31 @@ export class Terrain {
     t.hp = 0
     return { pos: v3(t.x, t.y + 0.8, t.z), kind: 'tree', n: 6, tree: id, dx: dx / l, dz: dz / l }
   }
+  /** Krátert robbant a talajba; a házak padlója és a zászlóhelyek épek maradnak. */
+  private dig(at: V3, R: number, deep: number, cap: number): Break[] {
+    const gap = Math.max(0, at.y - this.height(at.x, at.z)), power = deep * smooth(1.9, 0.5, gap), E = R * 1.35
+    if (power < 0.1) return []
+    const cells: number[] = [], step = CELL / SUB; let low = 0
+    for (let j = Math.floor((at.z - E - Z0) / CELL); j <= (at.z + E - Z0) / CELL; j++) for (let i = Math.floor((at.x - E - X0) / CELL); i <= (at.x + E - X0) / CELL; i++) {
+      if (i < 0 || j < 0 || i >= NX - 1 || j >= NZ - 1) continue
+      const k = j * NX + i; let n = this.pitAt[k]
+      if (!n) { if (this.pits.length > 30000) continue; n = this.pitAt[k] = this.pits.push(new Float32Array((SUB + 1) ** 2)) - 1 }
+      const o = this.pits[n]; cells.push(k)
+      for (let b = 0; b <= SUB; b++) for (let a = 0; a <= SUB; a++) {
+        const x = X0 + i * CELL + a * step, z = Z0 + j * CELL + b * step, d = Math.hypot(x - at.x, z - at.z) / R
+        if (d >= 1.35) continue
+        let m = 1 // a házak és a zászlók körül elhal
+        for (const h of this.houses) { const q = Math.max(Math.abs(x - h.x) - h.hw, Math.abs(z - h.z) - h.hd); if (q < 1.2) m = Math.min(m, smooth(0.5, 1.2, q)) }
+        for (const f of this.keep) { const q = Math.hypot(x - f.x, z - f.z); if (q < 2.2) m = Math.min(m, smooth(0.9, 2.2, q)) }
+        const w = a + b * (SUB + 1), rough = 1 + this.noise(x * 1.3, z * 1.3, 90) * 0.18, v = o[w] + (smooth(1, 0.1, d) * -power * rough + smooth(1.35, 1.05, d) * smooth(0.75, 1.05, d) * power * 0.2) * m
+        o[w] = Math.min(0.5, Math.max(v, Math.min(o[w], -cap))); low = Math.min(low, o[w])
+      }
+    }
+    return low < -0.05 ? [{ pos: v3(at.x, this.height(at.x, at.z), at.z), kind: 'ground', n: Math.round(R * 5), cells, dx: 0, dz: 0 }] : []
+  }
   /** Robbanás hatása a tereptárgyakra. */
-  blast(at: V3, P: { R: number; tree: number; metal: number }, rand: () => number): Break[] {
-    const out: Break[] = [], R = P.R
+  blast(at: V3, P: typeof BREAK.drone, rand: () => number): Break[] {
+    const out = this.dig(at, P.pit, P.deep, P.cap), R = P.R
     for (const list of [this.boxes, ...this.houses.filter(h => Math.abs(h.x - at.x) < h.hw + R + 1 && Math.abs(h.z - at.z) < h.hd + R + 1).map(h => h.parts)]) {
       const hit = new Set<string>()
       for (const b of [...list]) {

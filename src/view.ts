@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { C, TEAM, WEAPONS } from './config.ts'
-import { clamp, lerp, rng, smooth, type Box, type Break, type House, type Terrain, type V3 } from './terrain.ts'
+import { SUB, clamp, lerp, rng, smooth, type Box, type Break, type House, type Terrain, type V3 } from './terrain.ts'
 import { angDiff, eyeH, type Drone, type Ev, type Soldier, type World } from './sim.ts'
 import { box, cyl, droneRig, itemGeos, mat, merge, part, soldierRig, treeGeos, type DroneRig, type Rig } from './models.ts'
 
@@ -54,6 +54,8 @@ class Particles {
   }
 }
 
+/** Egy talajdarab mérete cellákban. */
+const CHUNK = 26
 export class View {
   w: World
   scene = new THREE.Scene()
@@ -115,7 +117,7 @@ export class View {
   private newRig(q: Soldier) { const r = soldierRig(q.team, q.role === 'op'); r.root.userData.role = q.role; this.scene.add(r.root); return r }
 
   private ground(T: Terrain) {
-    const { nx, nz, cell, x0, z0 } = T, R = rng(7), c = new THREE.Color(), CH = 26
+    const { nx, nz, cell, x0, z0 } = T, R = rng(7), c = new THREE.Color(), CH = CHUNK
     const n = new THREE.Vector3(), colors = new Float32Array(nx * nz * 3), normals = new Float32Array(nx * nz * 3)
     for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
       const k = j * nx + i, h = (a: number, b: number) => T.h[clamp(b, 0, nz - 1) * nx + clamp(a, 0, nx - 1)]
@@ -126,6 +128,7 @@ export class View {
       c.lerp(P.mud, clamp(T.dirt[k] * 1.1, 0, 1)); c.lerp(P.dark, smooth(0.6, 1, T.dirt[k]) * 0.55)
       c.multiplyScalar(0.9 + R() * 0.2); colors.set([c.r, c.g, c.b], k * 3)
     }
+    this.gn = normals; this.gc = colors
     const cv = document.createElement('canvas'); cv.width = cv.height = 256
     const g = cv.getContext('2d')!, im = g.createImageData(256, 256)
     for (let i = 0; i < 65536; i++) { const v = 205 + R() * 50 - (R() < 0.12 ? 45 : 0); im.data.set([v, v, v, 255], i * 4) }
@@ -133,15 +136,15 @@ export class View {
     const tex = new THREE.CanvasTexture(cv); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4
     const m = new THREE.MeshLambertMaterial({ vertexColors: true, map: tex })
     for (let J = 0; J < nz - 1; J += CH) for (let I = 0; I < nx - 1; I += CH) {
-      const w = Math.min(CH, nx - 1 - I), d = Math.min(CH, nz - 1 - J), pos: number[] = [], nor: number[] = [], co: number[] = [], uv: number[] = [], idx: number[] = []
+      const w = Math.min(CH, nx - 1 - I), d = Math.min(CH, nz - 1 - J), pos: number[] = [], nor: number[] = [], co: number[] = [], uv: number[] = [], idx: number[] = [], at = new Map<number, number>()
       for (let j = 0; j <= d; j++) for (let i = 0; i <= w; i++) {
         const k = (J + j) * nx + I + i, x = x0 + (I + i) * cell, z = z0 + (J + j) * cell
         pos.push(x, T.h[k], z); nor.push(normals[k * 3], normals[k * 3 + 1], normals[k * 3 + 2]); co.push(colors[k * 3], colors[k * 3 + 1], colors[k * 3 + 2]); uv.push(x / 7, z / 7)
-        if (i < w && j < d) { const a = j * (w + 1) + i, b = a + 1, c2 = a + w + 1; idx.push(a, c2, b, b, c2, c2 + 1) }
+        if (i < w && j < d) { const a = j * (w + 1) + i, b = a + 1, c2 = a + w + 1; at.set(k, idx.length); idx.push(a, c2, b, b, c2, c2 + 1) }
       }
       const q = new THREE.BufferGeometry()
       q.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); q.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); q.setAttribute('color', new THREE.Float32BufferAttribute(co, 3)); q.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); q.setIndex(idx)
-      const mesh = new THREE.Mesh(q, m); mesh.receiveShadow = true; this.scene.add(mesh)
+      const mesh = new THREE.Mesh(q, m); mesh.receiveShadow = true; this.scene.add(mesh); this.land.push({ mesh, at, cells: new Set(), fine: null })
     }
   }
   private water() {
@@ -182,7 +185,8 @@ export class View {
     }
     for (let x = -C.halfW; x < C.halfW; x += 5) { // drótakadály a frontvonalon
       const X = x + R() * 2, Z = (R() - 0.5) * 2, y = T.height(X, Z)
-      g.push(cyl(0.05, 0.06, 1.5, 4, 0x4b3b2a, X, y + 0.6, Z, 0.2, (R() - 0.5) * 0.5), cyl(0.05, 0.06, 1.7, 4, 0x4b3b2a, X + 0.3, y + 0.5, Z, 0.9, 0.6), box(5.2, 0.025, 0.025, 0x3a3532, X + 2.5, y + 1, Z, 0, 0, (R() - 0.5) * 0.08), box(5.2, 0.025, 0.025, 0x3a3532, X + 2.5, y + 0.55, Z, 0, 0, (R() - 0.5) * 0.1))
+      const id = 'w' + this.wire.size; this.wire.set(id, X); at = this.count(g, g.length); seen = g.length
+      own(id, [cyl(0.05, 0.06, 1.5, 4, 0x4b3b2a, X, y + 0.6, Z, 0.2, (R() - 0.5) * 0.5), cyl(0.05, 0.06, 1.7, 4, 0x4b3b2a, X + 0.3, y + 0.5, Z, 0.9, 0.6), box(5.2, 0.025, 0.025, 0x3a3532, X + 2.5, y + 1, Z, 0, 0, (R() - 0.5) * 0.08), box(5.2, 0.025, 0.025, 0x3a3532, X + 2.5, y + 0.55, Z, 0, 0, (R() - 0.5) * 0.1)])
     }
     const m = this.solid = new THREE.Mesh(merge(g), mat); m.castShadow = m.receiveShadow = true; this.scene.add(m)
   }
@@ -190,8 +194,8 @@ export class View {
   // ---- rombolható tárgyak: ép állapotban egyetlen közös hálóban vannak, sérüléskor kapnak sajátot ----
   private solid!: THREE.Mesh; private spans = new Map<string, [number, number]>(); private broken = new Map<string, THREE.Mesh>(); private dirty = new Set<string>()
   private where: { m: THREE.InstancedMesh; n: number }[] = []; private falling: { id: number; t: number; q: THREE.Quaternion; dx: number; dz: number; base: THREE.Matrix4 }[] = []
+  private wire = new Map<string, number>()
   private bits = this.pool(new THREE.BoxGeometry(1, 0.6, 0.8), 900); private stumps = this.pool(new THREE.CylinderGeometry(0.9, 1.1, 1, 8), 400); private bi = 0; private si = 0
-  private scorch: THREE.Mesh[] = []; private sci = 0
   private pool(g: THREE.BufferGeometry, n: number) { const m = new THREE.InstancedMesh(g, new THREE.MeshLambertMaterial(), n); m.count = 0; m.frustumCulled = false; m.receiveShadow = true; m.setColorAt(0, col(0xffffff)); return m }
   private count(g: THREE.BufferGeometry[], to: number, base = 0) { let n = base; if (!base) for (let i = 0; i < to; i++) n += g[i].attributes.position.count; return n }
   private boxGeos(b: Box): THREE.BufferGeometry[] {
@@ -242,10 +246,11 @@ export class View {
     im.setMatrixAt(this.bi, o.matrix); im.setColorAt(this.bi, new THREE.Color(color).multiplyScalar(0.75 + Math.random() * 0.4)); this.bi = (this.bi + 1) % 900; im.count = Math.min(900, Math.max(im.count, this.bi || 900)); im.instanceMatrix.needsUpdate = true; im.instanceColor!.needsUpdate = true
   }
   private smash(b: Break) {
-    const fx = this.fx, r = () => Math.random() - 0.5, { x, y, z } = b.pos, wood = b.kind === 'tree' || b.kind === 'crate', c = wood ? 0x6b5236 : b.kind === 'roof' ? 0x5d4437 : b.kind === 'wreck' ? 0x2a2320 : b.kind === 'sandbag' ? 0x8c7f5f : 0x93866f
+    const fx = this.fx, r = () => Math.random() - 0.5, { x, y, z } = b.pos, soil = b.kind === 'ground', wood = b.kind === 'tree' || b.kind === 'crate', c = soil ? 0x3f3124 : wood ? 0x6b5236 : b.kind === 'roof' ? 0x5d4437 : b.kind === 'wreck' ? 0x2a2320 : b.kind === 'sandbag' ? 0x8c7f5f : 0x93866f
     if (b.src) this.dirty.add(b.src)
+    if (b.cells) { this.crater(b.cells); if (Math.abs(z) < 5) for (const [k, X] of this.wire) if (Math.abs(X + 1.5 - x) < b.n * 0.2 + 1.5) { this.dirty.add(k); this.wire.delete(k) } }
     const near = this.cam.position.distanceTo(new THREE.Vector3(x, y, z)) < 400, sp = b.collapse ? 9 : b.n > 7 ? 2.4 : 0.8
-    for (let i = 0; i < Math.min(b.n, 60); i++) if (b.kind !== 'tree') this.litter(x, y, z, b.collapse ? 0.75 : b.n > 7 ? 0.4 : 0.18, c, sp)
+    for (let i = 0; i < Math.min(b.n, 60); i++) if (b.kind !== 'tree') this.litter(x, y, z, b.collapse ? 0.75 : soil ? 0.22 : b.n > 7 ? 0.4 : 0.18, c, soil ? b.n * 0.55 : sp)
     if (near) {
       for (let i = 0; i < Math.min(b.n * 2, 50); i++) fx.add(x + r() * sp * 0.6, y + r(), z + r() * sp * 0.6, r() * 8, 1 + Math.random() * 5, r() * 8, 1.1, 0.16, 0.12, c, 1, 13)
       for (let i = 0; i < Math.min(3 + b.n / 2, 34); i++) fx.add(x + r() * sp, y + r() * 1.5, z + r() * sp, r() * 2.5, 0.4 + Math.random() * 1.5, r() * 2.5, 1.2 + Math.random() * (b.collapse ? 4 : 1.2), 0.5, b.collapse ? 7 : 2.2, wood ? 0x8a7a5c : 0xa89c88, 0.55)
@@ -257,19 +262,36 @@ export class View {
       o.position.set(t.x, t.y + 0.3, t.z); o.scale.set(t.r, 0.55 + Math.random() * 0.3, t.r); o.rotation.set(r() * 0.2, 0, r() * 0.2); o.updateMatrix(); this.stumps.setMatrixAt(this.si, o.matrix); this.stumps.setColorAt(this.si, col(t.kind === 1 ? 0x9a8f78 : 0x6b4f37)); this.si = (this.si + 1) % 400; this.stumps.count = Math.min(400, Math.max(this.stumps.count, this.si || 400)); this.stumps.instanceMatrix.needsUpdate = true; this.stumps.instanceColor!.needsUpdate = true
     }
   }
-  /** Égésnyom a talajon. */
-  private burn(p: V3) {
-    const T = this.w.terrain; if (p.y - T.height(p.x, p.z) > 2.5) return
-    const g = new THREE.CircleGeometry(1.9 + Math.random(), 14).rotateX(-Math.PI / 2), a = g.attributes.position, c = new Float32Array(a.count * 4); g.rotateY(Math.random() * 6)
-    for (let i = 0; i < a.count; i++) { const k = i ? 0.8 + Math.random() * 0.4 : 1, x = p.x + a.getX(i) * k, z = p.z + a.getZ(i) * k; a.setXYZ(i, x, T.height(x, z) + 0.06, z); c.set([0.05, 0.045, 0.04, i ? 0 : 0.95], i * 4) }
-    g.setAttribute('color', new THREE.BufferAttribute(c, 4)); g.computeBoundingSphere()
-    const old = this.scorch[this.sci]; if (old) { old.geometry.dispose(); old.geometry = g } else { const m = new THREE.Mesh(g, this.burnMat); this.scorch[this.sci] = m; this.scene.add(m) }
-    this.sci = (this.sci + 1) % 90
+  // ---- kráterek: a sérült talajcellák finom hálót kapnak, a durva háromszögeik eltűnnek ----
+  private land: { mesh: THREE.Mesh; at: Map<number, number>; cells: Set<number>; fine: THREE.Mesh | null }[] = []; private gn!: Float32Array; private gc!: Float32Array; private torn = new Set<number>()
+  private crater(cells: number[]) {
+    const { nx } = this.w.terrain, per = Math.ceil((nx - 1) / CHUNK)
+    for (const k of cells) { const c = Math.floor(Math.floor(k / nx) / CHUNK) * per + Math.floor((k % nx) / CHUNK); this.land[c].cells.add(k); this.torn.add(c) }
   }
-  private burnMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 })
+  private regrade(c: number) {
+    const T = this.w.terrain, L = this.land[c], { nx, cell, x0, z0 } = T, pos: number[] = [], nor: number[] = [], co: number[] = [], uv: number[] = [], idx: number[] = [], S1 = SUB + 1, st = cell / SUB
+    const index = L.mesh.geometry.index!, N = new THREE.Vector3(), col3 = new THREE.Color(), dirt = new THREE.Color()
+    for (const k of L.cells) {
+      const at = L.at.get(k); if (at !== undefined) { for (let q = 0; q < 6; q++) index.setX(at + q, 0); index.needsUpdate = true; L.at.delete(k) }
+      const i = k % nx, j = Math.floor(k / nx), o = T.pits[T.pitAt[k]], v0 = pos.length / 3
+      for (let b = 0; b <= SUB; b++) for (let a = 0; a <= SUB; a++) {
+        const x = x0 + i * cell + a * st, z = z0 + j * cell + b * st, fx = a / SUB, fz = b / SUB, d = o[b * S1 + a]
+        // a durva háló értéke ugyanazzal a háromszögeléssel, így a szélén nincs varrat
+        const tri = (A: Float32Array, m: number) => { const B = A[(k + 1) * 3 + m], D = A[(k + nx) * 3 + m], q = fx + fz < 1 ? A[k * 3 + m] : A[(k + nx + 1) * 3 + m]; return fx + fz < 1 ? q + (B - q) * fx + (D - q) * fz : q + (D - q) * (1 - fx) + (B - q) * (1 - fz) }
+        pos.push(x, T.height(x, z), z)
+        N.set(tri(this.gn, 0), tri(this.gn, 1), tri(this.gn, 2)); N.x -= (T.pit(x + 0.4, z) - T.pit(x - 0.4, z)) / 0.8; N.z -= (T.pit(x, z + 0.4) - T.pit(x, z - 0.4)) / 0.8; N.normalize(); nor.push(N.x, N.y, N.z)
+        const w = clamp(Math.abs(d) * 7, 0, 1); col3.setRGB(tri(this.gc, 0), tri(this.gc, 1), tri(this.gc, 2)); dirt.copy(P.mud).lerp(P.dark, smooth(0.1, 0.8, -d)).multiplyScalar(0.85 + ((a * 7 + b * 13 + k) % 5) * 0.06); col3.lerp(dirt, w); co.push(col3.r, col3.g, col3.b); uv.push(x / 7, z / 7)
+        if (a < SUB && b < SUB) { const p = v0 + b * S1 + a; idx.push(p, p + S1, p + 1, p + 1, p + S1, p + S1 + 1) }
+      }
+    }
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(co, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx)
+    if (L.fine) { L.fine.geometry.dispose(); L.fine.geometry = g } else { L.fine = new THREE.Mesh(g, L.mesh.material); L.fine.receiveShadow = true; this.scene.add(L.fine) }
+  }
   private updateBroken(dt: number) {
     for (const s of this.dirty) this.rebuild(s)
     this.dirty.clear()
+    if (this.torn.size) { for (const c of this.torn) this.regrade(c); this.torn.clear(); this.grassAt.x = 1e9 }
     if (!this.falling.length) return
     const m = new THREE.Matrix4(), ax = new THREE.Vector3(), T = this.w.terrain
     this.falling = this.falling.filter(f => {
@@ -317,7 +339,7 @@ export class View {
       if (d > RAD * (0.75 + a * 0.25) || (this.rest && d < 3.5)) continue
       if (near.some(h => Math.abs(x - h.x) < h.hw + 0.35 && Math.abs(z - h.z) < h.hd + 0.35)) continue
       const f = T.sample(T.forest, x, z), m = T.sample(T.marsh, x, z), dirt = T.sample(T.dirt, x, z)
-      if (a < dirt * 1.2 || b < f * 0.45) continue
+      if (a < dirt * 1.2 || b < f * 0.45 || Math.abs(T.pit(x, z)) > 0.04) continue
       const h = (m > 0.4 ? 1.5 : f > 0.5 ? 0.6 : 0.95) * (0.65 + b * 0.6), y = T.height(x, z)
       if (y < -0.5) continue
       o.position.set(x, y, z); o.rotation.y = a * 6.28; o.scale.set(1.25, h, 1.25); o.updateMatrix(); im.setMatrixAt(n, o.matrix)
@@ -372,7 +394,7 @@ export class View {
       for (let i = 0; i < 18; i++) fx.add(x + r() * 2, y + r(), z + r() * 2, r() * 7, 2 + Math.random() * 4, r() * 7, 2 + Math.random() * 2.5, 1.6, 6.5, i % 3 ? 0x3b3630 : 0x6a5f50, 0.6)
       for (let i = 0; i < 26; i++) fx.add(x, y, z, r() * 22, 4 + Math.random() * 12, r() * 22, 1.3, 0.2, 0.12, 0x33271d, 1, 14)
       for (let i = 0; i < 44; i++) { const a = Math.random() * 6.28, s = 35 + Math.random() * 35; fx.add(x, y + 0.3, z, Math.cos(a) * s, Math.random() * 14 - 1, Math.sin(a) * s, 0.35, 0.16, 0.05, 0xffdf9a, 1, 5) } // repeszek
-      this.flash.position.set(x, y + 1, z); this.flash.intensity = 900; this.burn(e.pos)
+      this.flash.position.set(x, y + 1, z); this.flash.intensity = 900
       this.shake = Math.max(this.shake, clamp(1.4 - this.cam.position.distanceTo(new THREE.Vector3(x, y, z)) / 45, 0, 1))
     } else if (e.t === 'break') this.smash(e.b)
     else if (e.t === 'slash') { if (e.who === me) this.swing = 1 }

@@ -10,6 +10,7 @@ const { chromium } = require('playwright'), path = require('path'), assert = req
   await press('KeyM'); await p.waitForTimeout(300); await shot('f-map'); await press('KeyM')
   await press('KeyT', 60); await p.waitForTimeout(200); const ask = await p.textContent('#alert'); assert(await p.evaluate(() => halalzona.me.alive)); await press('KeyT', 60); await p.waitForTimeout(200)
   assert(await p.evaluate(() => !halalzona.me.alive)); const dead = await p.textContent('#dT')
+  assert(await p.evaluate(() => halalzona.me.respawn > 15), 'kezelőként lassú az újraéledés'); await p.evaluate(() => { halalzona.me.respawn = 1 })
   await p.waitForFunction(() => halalzona.me.alive && halalzona.me.role === 'op', null, { timeout: 40000 })
   await press('KeyF', 400); await p.waitForFunction(() => halalzona.me.drone, null, { timeout: 30000 })
   await p.evaluate(() => { const g = halalzona, w = g.world, T = w.terrain, d = g.me.drone; let X, Z; for (let z = -500; z < -80; z += 7) for (let x = -300; x < 300; x += 7) if (T.isFree(x, z, 8) && T.sample(T.forest, x, z) < .1 && T.treesNear(x, z).length === 0 && T.sample(T.dirt, x, z) < .2) { X = x; Z = z } Object.assign(d.pos, { x: X, y: T.height(X, Z) + 5, z: Z }); d.vel.x = d.vel.y = d.vel.z = 0; g.input.pitch = 0; g.input.yaw = Math.PI })

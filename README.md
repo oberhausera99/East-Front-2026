@@ -3,7 +3,7 @@
 Belső nézetes 3D háborús játék böngészőben. Két csapat próbál átjutni a másik drónokkal ellenőrzött halálzónáján,
 hogy az ellenséges hátországban egyszerre mind az öt zászlóját kitűzze. Jelenleg egyjátékos, botokkal (16 a 16 ellen).
 Minden játékosnál négy tárgy van (1–4): kés, pisztoly, géppuska, 3 kézigránát; az értékeik a `src/config.ts` `WEAPONS` és `NADE` részében állíthatók.
-A házak, falak, homokzsákok, roncsok és fák szétlőhetők és szétrobbanthatók (`BREAK` a `src/config.ts`-ben).
+A házak, falak, homokzsákok, roncsok és fák szétlőhetők és szétrobbanthatók, a robbanások krátert vájnak a talajba (`BREAK` a `src/config.ts`-ben).
 
 ## Futtatás
 

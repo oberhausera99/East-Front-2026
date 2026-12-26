@@ -92,6 +92,7 @@ export class World {
       }
       pts.sort((a, b) => a.x - b.x).forEach((pos, idx) => this.flags.push({ idx, home, pos, up: false, progress: 0, by: -1 }))
     }
+    this.terrain.keep = this.flags.map(f => f.pos)
     const n = C.teamSize * 2
     for (let id = 0; id < n; id++) {
       const team = (id % 2) as Team, role: Role = id >> 1 < C.operators ? 'op' : 'inf'
@@ -118,8 +119,9 @@ export class World {
   setRole(s: Soldier, role: Role) {
     if (s.nextRole === role) return
     const swap = this.soldiers.find(q => q.team === s.team && !q.human && q.nextRole === role)
-    if (swap) swap.nextRole = s.nextRole
-    s.nextRole = role
+    const wait = (q: Soldier, to: Role) => { if (!q.alive && q.nextRole !== to) q.respawn = Math.max(0, q.respawn + (C.respawnOp - C.respawnInf) * (to === 'op' ? 1 : -1)); q.nextRole = to }
+    if (swap) wait(swap, s.nextRole)
+    wait(s, role)
   }
 
   /** Azonnali szerepváltás: a katona kiesik, és kis idő múlva az új szerepben éled újra. */
@@ -128,7 +130,7 @@ export class World {
     if (!s.alive || s.role === role) return
     s.alive = false; s.hp = 0
     if (s.drone) this.plummet(s.drone)
-    s.mode = 'foot'; s.useFlag = -1; s.use = 0; s.respawn = C.switchTime
+    s.mode = 'foot'; s.useFlag = -1; s.use = 0; s.respawn = role === 'op' ? C.respawnOp : C.switchTime
     this.events.push({ t: 'kill', killer: null, victim: s, how: 'switch', head: false })
   }
   /** A front a gyalogosok átlagos előrejutását követi, lassan. */
@@ -519,6 +521,7 @@ export class World {
   private wreck(bs: Break[], by: Soldier) {
     for (const b of bs) {
       this.events.push({ t: 'break', b })
+      if (b.kind === 'ground') for (const d of this.drones) if (d.landed && dist2(d.pos, b.pos) < 4) d.pos.y = this.terrain.floor(d.pos) + 0.2
       if (b.collapse) for (const s of this.soldiers) if (s.alive && (s.team !== by.team || s === by) && this.terrain.inside(s.pos, 0.3) === b.collapse) this.hurt(s, 200, by, 'collapse', b.pos)
     }
   }

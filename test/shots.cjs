@@ -17,6 +17,7 @@ const { chromium } = require('playwright'), path = require('path'), out = proces
   // halál, majd átváltás drónkezelőre
   await p.evaluate(() => { const g = halalzona; g.me.shield = 0; g.world.hurt(g.me, 1e6, g.world.soldiers.find(s => s.team !== g.me.team), 'mg', { x: 0, y: 0, z: 0 }) })
   await p.waitForTimeout(400); await p.keyboard.press('Digit2'); await p.waitForTimeout(700); await shot('6-dead')
+  await p.evaluate(() => { halalzona.me.respawn = 1 }) // a kezelő 25 mp-es várakozását nem üljük végig
   await p.waitForFunction(() => halalzona.me.alive && halalzona.me.role === 'op', null, { timeout: 90000 })
   await p.evaluate(() => { halalzona.me.droneCd = 0; halalzona.me.hp = 1e5 }); await p.waitForTimeout(500); await shot('7-operator')
   await p.keyboard.down('KeyF'); await p.waitForTimeout(400); await p.keyboard.up('KeyF')

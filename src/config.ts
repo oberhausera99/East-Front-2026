@@ -17,8 +17,8 @@ export const C = {
   hp: 100, regenDelay: 8, regen: 12,
   // A gyalogosok átlagos előrejutása (kiesettek: 0) mozgatja az újraéledési vonalat: (átlag - frontLag) * frontPush, legfeljebb frontMax méter.
   frontLag: 200, frontPush: 1, frontMax: 350, frontCount: 450,   // frontCount: egy katona legfeljebb ennyivel számít bele
-  switchTime: 3,                     // újraéledés szerepváltás után
-  respawnInf: 6, respawnOp: 10, spawnShield: 3,
+  switchTime: 3,                     // újraéledés szerepváltás után gyalogosként (kezelőként ilyenkor is respawnOp)
+  respawnInf: 6, respawnOp: 25, spawnShield: 3,
 
   recoil: [0.0085, 0.0034, 0.0019],              // felrúgás állva / guggolva / hasalva, radián lövésenként
   spread: [0.024, 0.0105, 0.006],               // szórás állva / guggolva / hasalva
@@ -46,7 +46,7 @@ export const NADE = { fuse: 4.5, charge: 1.6, vMin: 7, vMax: 24, lift: 0.18, gra
 
 /** Rombolás. R: a kiütött lyuk sugara, tree: ezen belül dől ki a fa, metal: roncs sebzése (3 pont a teljes szétverés). */
 export const BREAK = {
-  drone: { R: 1.9, tree: 3.4, metal: 1 }, grenade: { R: 1.15, tree: 1.7, metal: 0.34 },
+  drone: { R: 1.9, tree: 3.4, metal: 1, pit: 2.7, deep: 1.25, cap: 2.1 }, grenade: { R: 1.15, tree: 1.7, metal: 0.34, pit: 1.5, deep: 0.5, cap: 1.1 }, // pit, deep: a kráter sugara és mélysége, cap: ennél mélyebbre ismételt robbanás sem ás
   bullet: [0, 0.8, 0.5, 1, 0],       // egy találat ereje a kézben tartott tárgy szerint
   tough: { house: 10, ceiling: 9, roof: 35, crate: 6, wall: 16, sandbag: 22, wreck: 1e9 }, // ennyi géppuskatalálat üt lyukat egy fél méteres foltba
   collapse: 0.5,                     // ha a tartófalaknak ennél kisebb része áll, a ház összedől

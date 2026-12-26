@@ -44,6 +44,12 @@ export class Hud {
   }
   event(e: Ev) {
     const me = this.me
+    if (e.t === 'break') { // kráterek és romok a térképen
+      const g = (e.b.kind === 'ground' || e.b.collapse) && this.base?.getContext('2d'), s = side(me.team), X = (x: number) => (x * s + C.halfW) / 2, Z = (z: number) => (z * s + C.zone + C.safe) / 2, H = e.b.collapse
+      if (g && H) { g.fillStyle = '#5b5145'; g.fillRect(X(H.x) - H.hw / 2, Z(H.z) - H.hd / 2, H.hw, H.hd) }
+      else if (g) { g.fillStyle = 'rgba(48,38,29,.6)'; g.beginPath(); g.arc(X(e.b.pos.x), Z(e.b.pos.z), e.b.n > 10 ? 1.5 : 0.8, 0, 7); g.fill() }
+      return
+    }
     if (e.t === 'shot') { if (e.who.team !== me.team) { const c = (me.drone ?? me).pos; if (dist2(e.from, c) < 350) this.shots.set(e.who.id, { pos: { ...e.from }, t: this.w.time }) } }
     else if (e.t === 'land' && e.drone.owner === me) this.say('A drón a földön pihen, az akku nem merül. Felszállás: Szóköz vagy W', 4)
     else if (e.t === 'hit' && e.by === me) { this.hitT = 0.18; this.hitKill = false }
