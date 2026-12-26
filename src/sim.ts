@@ -27,13 +27,14 @@ export type Soldier = {
 }
 export type Drone = {
   id: number; team: Team; owner: Soldier; pos: V3; vel: V3; yaw: number; pitch: number
-  hp: number; battery: number; signal: number; alive: boolean; aw: Float32Array; seen: Float32Array; tick: number; leafy: boolean; falling: boolean; thermal: boolean
+  hp: number; battery: number; signal: number; alive: boolean; aw: Float32Array; seen: Float32Array; tick: number; leafy: boolean; falling: boolean; thermal: boolean; landed: boolean; landedAt: number; motion: number
 }
 export type Flag = { idx: number; home: Team; pos: V3; up: boolean; progress: number; by: number }
 export type Ev =
   | { t: 'shot'; who: Soldier; from: V3; to: V3; hit: boolean }
   | { t: 'boom'; pos: V3; armed: boolean }
-  | { t: 'kill'; killer: Soldier | null; victim: Soldier; how: 'gun' | 'head' | 'drone' }
+  | { t: 'kill'; killer: Soldier | null; victim: Soldier; how: 'gun' | 'head' | 'drone' | 'switch' }
+  | { t: 'land'; drone: Drone }
   | { t: 'down'; by: Soldier; drone: Drone }
   | { t: 'lost'; drone: Drone; why: 'battery' | 'signal' }
   | { t: 'hit'; by: Soldier; at: V3; victim: Soldier | null }
@@ -60,6 +61,8 @@ export class World {
   drones: Drone[] = []
   flags: Flag[] = []
   events: Ev[] = []
+  /** Csapatonként: milyen mélyen az ellenséges oldalon élednek újra a gyalogosok (m). */
+  front: [number, number] = [0, 0]
   winner: Team | -1 | null = null
   skill: [number, number] = [1, 1]
   rand: () => number
@@ -109,11 +112,44 @@ export class World {
     s.nextRole = role
   }
 
+  /** Azonnali szerepváltás: a katona kiesik, és kis idő múlva az új szerepben éled újra. */
+  switchRole(s: Soldier, role: Role) {
+    this.setRole(s, role)
+    if (!s.alive || s.role === role) return
+    s.alive = false; s.hp = 0
+    if (s.drone) this.drop(s.drone)
+    s.mode = 'foot'; s.useFlag = -1; s.use = 0; s.respawn = C.switchTime
+    this.events.push({ t: 'kill', killer: null, victim: s, how: 'switch' })
+  }
+  /** A front a gyalogosok átlagos előrejutását követi, lassan. */
+  private moveFront(dt: number) {
+    for (const t of [0, 1] as Team[]) {
+      let sum = 0, n = 0
+      for (const s of this.soldiers) if (s.team === t && s.role === 'inf') { n++; if (s.alive) sum += clamp(-s.pos.z * side(t), 0, C.frontCount) }
+      this.front[t] += (Math.min(C.frontMax, n ? Math.max(0, sum / n - C.frontLag) * C.frontPush : 0) - this.front[t]) * Math.min(1, dt * 0.08)
+    }
+  }
+  /** Takart, ellenségtől távoli hely a csapat aktuális vonalán. */
+  private spawnPoint(s: Soldier) {
+    const T = this.terrain, sd = side(s.team), f = this.front[s.team]
+    let best = v3((this.rand() * 2 - 1) * (C.halfW - 30), 0, sd * 15), bs = -1e9
+    if (f > 25) for (let i = 0; i < 24; i++) {
+      const p = v3((this.rand() * 2 - 1) * (C.halfW - 30), 0, -sd * (f - this.rand() * 40))
+      if (!T.isFree(p.x, p.z, 1.5)) continue
+      p.y = T.height(p.x, p.z)
+      let score = T.sample(T.forest, p.x, p.z) + T.sample(T.dirt, p.x, p.z) * 0.4 + this.rand() * 0.5
+      for (const q of this.soldiers) if (q.alive && q.team !== s.team && dist2(q.pos, p) < 80) score -= 3
+      for (const d of this.drones) if (d.team !== s.team && dist2(d.pos, p) < 90) score -= 2
+      if (score > bs) { bs = score; best = p }
+    }
+    return best
+  }
+
   spawn(s: Soldier) {
     const T = this.terrain, sd = side(s.team)
     s.role = s.nextRole
     if (s.role === 'inf') {
-      s.pos.x = (this.rand() * 2 - 1) * (C.halfW - 30); s.pos.z = sd * 15
+      const p = this.spawnPoint(s); s.pos.x = p.x; s.pos.z = p.z; T.push(s.pos, 0.4, 2)
     } else {
       const ps = T.posts.filter(p => p.team === s.team), used = this.soldiers.filter(q => q !== s && q.alive && q.team === s.team && q.role === 'op')
       const free = ps.filter(p => used.every(q => dist2(q.pos, p) > 12)), l = free.length ? free : ps
@@ -178,6 +214,7 @@ export class World {
   step(dt: number, humans: Map<number, Cmd>) {
     if (this.winner !== null) return
     this.time += dt; this.tick++; this.day = dayAt(this.time)
+    this.moveFront(dt)
     const live = this.time
     for (const s of this.soldiers) {
       if (!s.alive) {
@@ -191,7 +228,10 @@ export class World {
       if ((this.tick + s.id) % 8 === 0 && s.alive && s.mode === 'foot' && !s.human) this.observe(s, eye(s), s.team, false, s.yaw, dt * 8)
     }
     for (const d of this.drones) if (d.falling) this.fall(d, dt)
-    for (const d of this.drones) if (d.alive && !d.falling && (this.tick + d.id) % 6 === 0) this.observe(d, d.pos, d.team, true, 0, dt * 6, d.thermal)
+    for (const d of this.drones) if (d.alive && !d.falling && (this.tick + d.id) % 6 === 0) {
+      this.observe(d, d.landed ? v3(d.pos.x, d.pos.y + 0.4, d.pos.z) : d.pos, d.team, true, 0, dt * 6, d.thermal)
+      if (d.landed) this.sense(d)
+    }
     this.drones = this.drones.filter(d => d.alive)
     for (const f of this.flags) if (f.by >= 0) {
       const s = this.soldiers[f.by]
@@ -347,7 +387,7 @@ export class World {
       const n = this.soldiers.length
       s.drone = {
         id: ++this.droneId, team: s.team, owner: s, pos: v3(s.pos.x, s.pos.y + 5, s.pos.z), vel: v3(0, 6, 0), yaw: s.yaw, pitch: 0, hp: C.droneHp, battery: C.battery,
-        signal: 1, alive: true, aw: new Float32Array(n), seen: new Float32Array(n).fill(-99), tick: 0, leafy: false, falling: false, thermal: false,
+        signal: 1, alive: true, aw: new Float32Array(n), seen: new Float32Array(n).fill(-99), tick: 0, leafy: false, falling: false, thermal: false, landed: false, landedAt: -99, motion: -99,
       }
       this.drones.push(s.drone)
       this.events.push({ t: 'launch', who: s })
@@ -360,30 +400,52 @@ export class World {
     const cap = d.leafy ? 7 : top
     let x = f.x * c.mz + rx * c.mx * 0.6, y = f.y * c.mz + c.up * 0.45, z = f.z * c.mz + rz * c.mx * 0.6
     const l = Math.hypot(x, y, z); if (l > 1) { x /= l; y /= l; z /= l }
+    // leszállás segítése: függőleges süllyedéskor a talaj közelében lassít
+    if (c.up < 0 && Math.abs(c.mz) < 0.2) y = Math.max(y, -clamp((d.pos.y - T.floor(d.pos)) * 0.55, 2, 12) / cap)
     const a = Math.min(1, dt * C.droneAccel * (d.leafy ? 3 : 1))
     d.vel.x += (x * cap - d.vel.x) * a; d.vel.y += (y * cap - d.vel.y) * a; d.vel.z += (z * cap - d.vel.z) * a
     if (c.use && !s.useKey) d.thermal = !d.thermal
     s.useKey = c.use
+    if (d.landed) { // a földön nem merül; gázadásra felszáll
+      if (c.fire) { this.detonate(d); return }
+      if (this.time - d.landedAt < 0.5 || (c.up <= 0 && c.mz <= 0.1)) return
+      d.landed = false; d.pos.y += 0.5; d.vel.y = 7
+    }
     d.battery -= dt * (c.sprint ? 1.8 : 1) * (d.thermal ? THERMAL.drain : 1)
     const v = Math.hypot(d.vel.x, d.vel.y, d.vel.z), step = v * dt
-    let crash = false
+    let crash = false, touch = false
     if (step > 1e-4) {
       const u = v3(d.vel.x / v, d.vel.y / v, d.vel.z / v), hit = T.ray(d.pos, u, step + 0.35)
-      if (hit.t < step + 0.34) crash = true
+      if (hit.t < step + 0.34) crash = touch = true
       const go = crash ? Math.max(0, hit.t - 0.2) : step
       // közvetlen becsapódás ellenséges katonába
       for (const q of this.soldiers) if (q.alive && q.team !== s.team && dist(q.pos, d.pos) < go + 3) {
         const h = hitBody(d.pos, u, q, 0.35)
-        if (h && h.t < go + 0.3) { crash = true; break }
+        if (h && h.t < go + 0.3) { crash = true; touch = false; break }
       }
       d.pos.x += u.x * go; d.pos.y += u.y * go; d.pos.z += u.z * go
     }
     d.pos.x = clamp(d.pos.x, -C.halfW - 40, C.halfW + 40); d.pos.y = Math.min(d.pos.y, 130)
     d.pos.z = sd * Math.min(d.pos.z * sd, C.zone + C.safe)
-    if (d.pos.y < T.height(d.pos.x, d.pos.z) + 0.1) crash = true
+    if (d.pos.y < T.height(d.pos.x, d.pos.z) + 0.1) { if (!crash) touch = true; crash = true }
+    if (touch && !c.fire && this.touchdown(d, v)) return
     d.signal = 1 - smooth(C.signalFade, C.signalLost, -d.pos.z * sd)
     if (d.signal <= 0.01 || d.battery <= 0) { this.events.push({ t: 'lost', drone: d, why: d.battery <= 0 ? 'battery' : 'signal' }); this.drop(d); return }
     if (c.fire || crash) this.detonate(d)
+  }
+
+  /** A földön pihenő drón mozgásérzékelője. */
+  private sense(d: Drone) {
+    const o = v3(d.pos.x, d.pos.y + 0.6, d.pos.z)
+    for (const s of this.soldiers) if (s.alive && s.team !== d.team && s.speed > 0.4 && dist(s.pos, d.pos) < C.motion && this.terrain.sight(o, mid(s)) > 0.05) d.motion = this.time
+  }
+  /** Óvatos leszállás: függőlegesen lassan ér talajt vagy tetőt. */
+  private touchdown(d: Drone, v: number) {
+    const gap = d.pos.y - this.terrain.floor(d.pos)
+    if (v > C.landSpeed || d.vel.y > 0.5 || gap > 0.75) return false
+    d.landed = true; d.landedAt = this.time; d.motion = -99; d.vel.x = d.vel.y = d.vel.z = 0; d.pos.y = this.terrain.floor(d.pos) + 0.2
+    this.events.push({ t: 'land', drone: d })
+    return true
   }
 
   /** A biztonsági zónákban a zavarás miatt a robbanófej nem éles. */

@@ -24,6 +24,7 @@ renderer.shadowMap.enabled = true
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.15
 let ratio = Math.min(devicePixelRatio || 1, 1.75)
 const hud = new Hud(), input = new Input(gl), sound = new Sound()
+hud.onMotion = () => sound.beep(1180, 0.07, 0.1)
 
 let world = new World(newSeed()), view = new View(world), me: Soldier | null = null
 let state: 'menu' | 'play' | 'pause' | 'end' = 'menu', menuT = 0
@@ -52,8 +53,8 @@ for (const id of ['team', 'role', 'diff'] as const) $(id).addEventListener('clic
   if (id === 'team') pick.team = Number(v) as Team; else if (id === 'role') pick.role = v as Role; else pick.diff = Number(v)
 })
 $('keys').innerHTML = [['', 'Gyalogos'], ['WASD, egér', 'mozgás, nézelődés'], ['Bal / jobb gomb', 'lövés / célzás'], ['Shift', 'futás'], [desktop ? 'Ctrl nyomva' : 'C', 'guggolás, kisebb visszarúgással'], ['X', 'hasalás, a legkisebb visszarúgással'], ['Szóköz', 'ugrás, felállás'], ['E nyomva', 'zászló kitűzése vagy levétele'], ['R', 'tárazás'],
-  ['', 'Drónkezelő'], ['F', 'drón indítása, kilépés gyalogos módba'], ['W, egér', 'repülés arra, amerre nézel'], [desktop ? 'Szóköz / Ctrl' : 'Szóköz / C', 'emelkedés / süllyedés'], ['Shift', 'turbó, jobban meríti az akkut'], ['Bal gomb', 'robbantás'], ['E', 'hőkamera ki és be, jobban meríti az akkut'],
-  ['', 'Általános'], ['M / Tab', 'térkép / eredmények'], ['N', 'hang ki és be'], ['Esc', 'szünet'], ...(desktop ? [['F11', 'teljes képernyő']] : [])].map(([a, b]) => (a ? `<b>${a}</b><span>${b}</span>` : `<h3>${b}</h3>`)).join('')
+  ['', 'Drónkezelő'], ['F', 'drón indítása, kilépés gyalogos módba'], ['W, egér', 'repülés arra, amerre nézel'], [desktop ? 'Szóköz / Ctrl' : 'Szóköz / C', 'emelkedés / süllyedés'], ['Shift', 'turbó, jobban meríti az akkut'], ['Bal gomb', 'robbantás'], [desktop ? 'Ctrl nyomva' : 'C nyomva', 'a talaj közelében óvatos leszállás'], ['E', 'hőkamera ki és be, jobban meríti az akkut'],
+  ['', 'Általános'], ['1 / 2 kétszer', 'szerepváltás menet közben'], ['M / Tab', 'térkép / eredmények'], ['N', 'hang ki és be'], ['Esc', 'szünet'], ...(desktop ? [['F11', 'teljes képernyő']] : [])].map(([a, b]) => (a ? `<b>${a}</b><span>${b}</span>` : `<h3>${b}</h3>`)).join('')
 if (matchMedia('(pointer: coarse)').matches) { input.setupTouch($('touch')); document.body.classList.add('touch') }
 
 $('go').addEventListener('click', () => {
@@ -74,19 +75,29 @@ function play() {
   if (!input.touch) setTimeout(() => { if (state === 'play' && !input.locked) input.free = true }, 600)
 }
 function modal(title: string, text: string, go: string) {
-  $('mT').textContent = title; $('mS').textContent = text; $('mGo').textContent = go; $('mB').innerHTML = hud.table(); $('modal').hidden = false; $('touch').hidden = true; toggleMap(false); input.release()
+  $('mT').textContent = title; $('mS').textContent = text; $('mGo').textContent = go; $('mRole').hidden = true; $('mB').innerHTML = hud.table(); $('modal').hidden = false; $('touch').hidden = true; toggleMap(false); input.release()
 }
-function pause() { if (state !== 'play') return; state = 'pause'; sound.pause(true); modal('Szünet', 'A csata megállt.', 'Folytatás') }
+function pause() { if (state !== 'play') return; state = 'pause'; sound.pause(true); modal('Szünet', 'A csata megállt.', 'Folytatás'); $('mRole').hidden = false; $('mRole').textContent = `Váltás: ${ROLE[me!.role === 'inf' ? 'op' : 'inf']}` }
 function toMenu() { me = null; state = 'menu'; sound.pause(false); $('modal').hidden = true; $('hud').hidden = true; $('feed').hidden = true; $('menu').hidden = false; hud.clear() }
 function toggleMap(v: boolean) { mapOpen = v; $('map').hidden = !v }
 $('mGo').addEventListener('click', () => { if (state === 'pause') { void input.grab(); play() } else { toMenu(); $('go').click() } })
 $('mQuit').addEventListener('click', toMenu)
+let asked = -1e9, askedRole: Role = 'inf'
+const ROLE = { inf: 'Gyalogos', op: 'Drónkezelő' }
+$('mRole').addEventListener('click', () => { if (me && state === 'pause') { const to: Role = me.role === 'inf' ? 'op' : 'inf'; if (me.alive) world.switchRole(me, to); else world.setRole(me, to); $('mGo').click() } })
 input.onLost = pause
 input.onKey = c => {
   if (c === 'Escape' || c === 'KeyP') { if (mapOpen) toggleMap(false); else pause() }
   if (c === 'KeyM') toggleMap(!mapOpen)
   if (c === 'KeyN') sound.mute()
-  if (me && !me.alive && (c === 'Digit1' || c === 'Digit2')) world.setRole(me, c === 'Digit1' ? 'inf' : 'op')
+  if (me && (c === 'Digit1' || c === 'Digit2')) {
+    const role: Role = c === 'Digit1' ? 'inf' : 'op'
+    if (!me.alive) world.setRole(me, role)
+    else if (me.role !== role) { // véletlen megnyomás ellen kétszer kell
+      if (performance.now() - asked < 3000 && askedRole === role) { asked = -1e9; world.switchRole(me, role) }
+      else { asked = performance.now(); askedRole = role; hud.say(`${ROLE[role]} leszel? Nyomd meg még egyszer a ${c[5]}-est (most kiesel)`, 3) }
+    }
+  }
 }
 $('map').addEventListener('pointerdown', () => toggleMap(false))
 $('dead').addEventListener('pointerdown', e => { e.stopPropagation(); const r = (e.target as HTMLElement).closest<HTMLElement>('button')?.dataset.r; if (r && me && !me.alive) world.setRole(me, r as Role) })
@@ -108,7 +119,7 @@ function frame(now: number) {
       wasFlying = flying; input.flying = flying; input.sens = !flying && input.cmd().ads ? 0.55 : 1
       const c = input.cmd()
       cmds.set(me.id, c)
-      if (!me.alive && me.respawn <= 0) { world.spawn(me); input.yaw = me.yaw; input.pitch = 0; input.stance = 0; hud.say(me.role === 'inf' ? 'Vissza a frontvonalra' : 'Nyomd meg az F gombot a drón indításához', 3) }
+      if (!me.alive && me.respawn <= 0) { world.spawn(me); input.yaw = me.yaw; input.pitch = 0; input.stance = 0; hud.say(me.role === 'inf' ? (world.front[me.team] > 25 ? `A front előretolódott: ${Math.round(world.front[me.team])} m` : 'Vissza a frontvonalra') : 'Nyomd meg az F gombot a drón indításához', 3) }
     }
     if (world.winner !== null && state === 'menu') { view.dispose(); world = new World(newSeed()); view = new View(world); resize() }
     world.step(dt, cmds)

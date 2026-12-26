@@ -45,7 +45,7 @@ kbd{font:inherit;font-weight:700;background:rgba(0,0,0,.35);padding:1px 8px;marg
 #modal,#map,#load{position:fixed;inset:0;display:grid;place-items:center;background:rgba(24,26,19,.62)}
 #load{font:700 30px "Saira Condensed",sans-serif;background:var(--ground)}
 .card{background:var(--ground);padding:26px 30px;width:min(600px,94vw);max-height:94vh;overflow:auto;touch-action:pan-y}.card h2{font-size:42px;line-height:1.05;margin:0 0 4px}.card p{margin:0 0 14px;color:var(--dim)}
-.btns{display:flex;gap:8px;margin-top:18px}.btns button{flex:1;padding:10px}#mGo{font-size:22px}#mQuit{background:var(--field);font-weight:600}
+.card{display:flex;flex-direction:column}.card>*{flex:none}#mB{order:2}.btns{display:flex;gap:8px;margin:0 0 18px}.btns button{flex:1;padding:10px}#mGo{font-size:22px}#mQuit,#mRole{background:var(--field);font-weight:600}
 table{width:100%;border-collapse:collapse;font-size:14.5px}th{text-align:right;color:var(--dim);font-weight:500}td{text-align:right;padding:2px 0;font-variant-numeric:tabular-nums}th:first-child,td:first-child{text-align:left}tr.me td{color:#ffe9a8;font-weight:600}
 #map canvas{max-width:96vw;max-height:94vh}
 

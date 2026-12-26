@@ -61,6 +61,7 @@ export class View {
   fx = new Particles()
   shake = 0
   thermal = false
+  private rest = false
   private hemi = new THREE.HemisphereLight()
   private sun = new THREE.DirectionalLight(0xffe0b4, 3.6)
   private sky: THREE.Mesh
@@ -233,7 +234,7 @@ export class View {
     for (let j = Math.floor((p.z - RAD) / S); j < (p.z + RAD) / S; j++) for (let i = Math.floor((p.x - RAD) / S); i < (p.x + RAD) / S && n < 9000; i++) {
       const q = Math.sin(i * 127.1 + j * 311.7) * 43758.5, a = q - Math.floor(q), q2 = Math.sin(i * 269.5 + j * 183.3) * 28001.8, b = q2 - Math.floor(q2)
       const x = (i + a) * S, z = (j + b) * S, d = Math.hypot(x - p.x, z - p.z)
-      if (d > RAD * (0.75 + a * 0.25)) continue
+      if (d > RAD * (0.75 + a * 0.25) || (this.rest && d < 3.5)) continue
       const f = T.sample(T.forest, x, z), m = T.sample(T.marsh, x, z), dirt = T.sample(T.dirt, x, z)
       if (a < dirt * 1.2 || b < f * 0.45) continue
       const h = (m > 0.4 ? 1.5 : f > 0.5 ? 0.6 : 0.95) * (0.65 + b * 0.6), y = T.height(x, z)
@@ -292,7 +293,7 @@ export class View {
       for (let i = 0; i < 44; i++) { const a = Math.random() * 6.28, s = 35 + Math.random() * 35; fx.add(x, y + 0.3, z, Math.cos(a) * s, Math.random() * 14 - 1, Math.sin(a) * s, 0.35, 0.16, 0.05, 0xffdf9a, 1, 5) } // repeszek
       this.flash.position.set(x, y + 1, z); this.flash.intensity = 900
       this.shake = Math.max(this.shake, clamp(1.4 - this.cam.position.distanceTo(new THREE.Vector3(x, y, z)) / 45, 0, 1))
-    } else if (e.t === 'kill') for (let i = 0; i < 5; i++) fx.add(e.victim.pos.x, e.victim.pos.y + 1, e.victim.pos.z, r() * 2, r() * 2, r() * 2, 0.5, 0.2, 0.9, 0x5a2a22, 0.6)
+    } else if (e.t === 'kill' && e.how !== 'switch') for (let i = 0; i < 5; i++) fx.add(e.victim.pos.x, e.victim.pos.y + 1, e.victim.pos.z, r() * 2, r() * 2, r() * 2, 0.5, 0.2, 0.9, 0x5a2a22, 0.6)
     else if (e.t === 'spawn') { const i = e.who.id; if (this.rigs[i].root.userData.role !== e.who.role) { this.scene.remove(this.rigs[i].root); this.rigs[i] = this.newRig(e.who) } this.rigs[i].fall = 0; if (e.who === me) this.eyeY = 1.65 }
   }
 
@@ -301,12 +302,14 @@ export class View {
     const w = this.w, T = w.terrain, cam = this.cam
     this.time.value += dt
     const drone: Drone | null = me?.alive ? me.drone : null
+    if (!drone && this.rest) { this.rest = false; this.grassAt.x = 1e9 }
     this.daylight(drone)
     let fov = 74
     if (me) {
       const r = this.rigs[me.id]
       if (drone) {
-        cam.position.set(drone.pos.x, drone.pos.y + 0.05, drone.pos.z)
+        cam.position.set(drone.pos.x, drone.pos.y + (drone.landed ? 0.45 : 0.05), drone.pos.z)
+        if (drone.landed !== this.rest) { this.rest = drone.landed; this.grassAt.x = 1e9 }
         const side = drone.vel.x * Math.cos(drone.yaw) - drone.vel.z * Math.sin(drone.yaw)
         cam.rotation.set(drone.pitch, drone.yaw, clamp(-side * 0.014, -0.35, 0.35), 'YXZ'); fov = 92
       } else if (me.alive) {
@@ -366,6 +369,7 @@ export class View {
       let r = this.drones.get(d.id)
       if (!r) { r = droneRig(d.team); this.scene.add(r.root); this.drones.set(d.id, r) }
       r.root.visible = d !== drone; r.root.position.set(d.pos.x, d.pos.y, d.pos.z); r.root.rotation.y = d.yaw
+      for (const q of r.props) q.visible = !d.landed
       const f = -(d.vel.x * Math.sin(d.yaw) + d.vel.z * Math.cos(d.yaw)), q = d.vel.x * Math.cos(d.yaw) - d.vel.z * Math.sin(d.yaw)
       r.tilt.rotation.set(clamp(-f * 0.022, -0.8, 0.8), 0, clamp(-q * 0.03, -0.7, 0.7))
     }

@@ -68,7 +68,7 @@ export class Input {
       b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); root.append(b)
     }
     btn('Tűz', 'Fire', 24, 40, true); btn('Célzás', 'Ads', 122, 26, false, true); btn('Guggol / le', 'KeyC', 122, 98); btn('Hasal', 'KeyX', 24, 136); btn('Ugrik / fel', 'Space', 96, 172)
-    btn('Zászló / hőkép', 'KeyE', 24, 210); btn('Drón', 'KeyF', 170, 160); btn('Tár', 'KeyR', 194, 60); btn('Térkép', 'KeyM', 96, 246)
+    btn('Zászló / hőkép', 'KeyE', 24, 210); btn('Drón', 'KeyF', 170, 160); btn('Tár', 'KeyR', 194, 60); btn('Térkép', 'KeyM', 96, 246); btn('Szünet', 'KeyP', 24, 284)
     root.addEventListener('pointerdown', e => {
       if (e.clientX < innerWidth * 0.42 && this.stick.id < 0) { this.stick.id = e.pointerId; move(e) } else if (this.look.id < 0) this.look = { id: e.pointerId, x: e.clientX, y: e.clientY }
       try { root.setPointerCapture(e.pointerId) } catch { /* mindegy */ }
