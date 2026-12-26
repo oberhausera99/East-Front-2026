@@ -132,7 +132,7 @@ function frame(now: number) {
       if (me.alive && me.weapon === 4 && !me.mag[4] && !me.cook && input.weapon === 4) input.pick(me.mag[3] + me.res[3] > 0 ? 3 : 2)
       const c = input.cmd()
       cmds.set(me.id, c)
-      if (!me.alive && me.respawn <= 0) { world.spawn(me); input.yaw = me.yaw; input.pitch = 0; input.stance = 0; input.weapon = 3; hud.say(me.role === 'inf' ? (world.front[me.team] > 25 ? `A front előretolódott: ${Math.round(world.front[me.team])} m` : 'Vissza a frontvonalra') : 'Nyomd meg az F gombot a drón indításához', 3) }
+      if (!me.alive && me.respawn <= 0) { world.spawn(me); input.yaw = me.yaw; input.pitch = 0; input.stance = 0; input.weapon = 3; hud.say(me.role === 'inf' ? 'Vissza a frontra' : 'Nyomd meg az F gombot a drón indításához', 3) }
     }
     if (world.winner !== null && state === 'menu') { view.dispose(); world = new World(newSeed()); view = new View(world, quality); resize() }
     world.step(dt, cmds)

@@ -55,6 +55,10 @@ function around(T: World['terrain'], s: V3, p: V3): V3 {
     return t1 > t0
   }
   const at = (d: House['doors'][0], k: number): V3 => ({ x: d.x + d.nx * k, y: 0, z: d.z + d.nz * k }), near = (h: House, q: V3) => h.doors.reduce((a, b) => (dist2(at(a, 0), q) < dist2(at(b, 0), q) ? a : b))
+  // kezelőállás: elöl és oldalt homokzsák, csak hátulról járható
+  const post = (q: V3) => T.posts.find(b => Math.abs(b.x - q.x) < 3.3 && Math.abs(b.z - q.z) < 3.1), sp = post(s), pp = post(p), back = (b: World['terrain']['posts'][0]) => ({ x: b.x, y: 0, z: b.z + (b.team ? 5 : -5) })
+  if (sp && sp !== pp) return back(sp)
+  if (pp && sp !== pp && dist2(s, back(pp)) > 1.5 && dist2(s, p) < 25) p = back(pp)
   const sin = T.inside(s, 0.4), pin = T.inside(p)
   if (sin) {
     if (sin === pin) return p
@@ -67,7 +71,7 @@ function around(T: World['terrain'], s: V3, p: V3): V3 {
     p = at(d, 1.6)
   }
   let best = p, bd = 40
-  for (const h of T.houses) {
+  for (const h of [...T.houses, ...T.posts.filter(b => dist2(b, s) < 14 && b !== pp).map(b => ({ x: b.x, z: b.z, hw: 3.8, hd: 3.6 }) as House)]) {
     if (h === pin && p !== best) continue
     if (Math.abs(h.x - s.x) > 45 || Math.abs(h.z - s.z) > 45 || !hits(s, p, h, 0.6)) continue
     for (const a of [-1, 1]) for (const b of [-1, 1]) {
@@ -101,8 +105,8 @@ export class Brain {
     this.route = []; this.goal = null; this.prey = null; this.hide = 0; this.calm = 0; this.aimId = -1; this.rethink = 0; this.alarm = 0; this.hunt = -1; this.patrol = null
     this.nadeT = 0; this.wait = this.w.rand() * 5
     this.cmd = emptyCmd(); this.cmd.yaw = this.s.yaw
-    const sc = this.w.score(), mates = this.w.soldiers.filter(q => q.team === this.s.team && q !== this.s && q.brain?.defend && q.alive).length
-    this.defend = sc[1 - this.s.team] >= 3 && mates < 3
+    const mates = this.w.soldiers.filter(q => q.team === this.s.team && q !== this.s && q.brain?.defend && q.alive).length
+    this.defend = this.s.role === 'inf' && mates < C.guards
   }
   hurtBy(by: Soldier, from: V3) {
     this.alarm = 4; this.alarmAt = { ...from }
@@ -133,6 +137,15 @@ export class Brain {
     // 1. ellenséges katona
     let foe: Soldier | null = null, fd = 105
     for (const q of w.soldiers) if (q.team !== s.team && q.alive && w.time - s.seen[q.id] < 1.2) { const d = dist(q.pos, s.pos); if (d < fd) { fd = d; foe = q } }
+    // roham: a célhoz legközelebbi támadó a zászlóval törődik, a többiek fedezik
+    const g = this.goal
+    if (g && s.role === 'inf' && !this.prey && w.canUse(s, g)) {
+      const d = dist2(g.pos, s.pos)
+      if (d < 30 && (!foe || fd > 14) && !w.soldiers.some(q => q !== s && q.alive && q.team === s.team && q.brain.goal === g && dist2(q.pos, g.pos) < d)) {
+        if (d < C.flagRadius - 0.8) { c.use = true; c.stance = 2; if (foe) this.turn(yawTo(s.pos, foe.pos), 0, dt, 4) } else { this.turn(yawTo(s.pos, around(w.terrain, s.pos, g.pos)), 0, dt, 8); c.mz = 1; c.sprint = true }
+        return
+      }
+    }
     if (foe) {
       const e = eye(foe); e.y -= 0.35
       this.aim(e, foe.id, dt, fd)
@@ -163,7 +176,7 @@ export class Brain {
         if (this.hide < 6) { c.stance = 2; return }
         this.hide = 0; this.calm = 5
       }
-      c.stance = 1
+      if (dd < 60) c.stance = 1
     } else this.hide = 0
     this.aimId = -1
     if (s.weapon === 3 && s.mag[3] < 35) c.reload = true
@@ -177,26 +190,20 @@ export class Brain {
     const { s, w, cmd: c } = this, sd = side(s.team)
     if (this.rethink <= 0) {
       this.rethink = 6 + w.rand() * 3
-      const inside = s.pos.z * -sd > C.zone - 30
+      const foeT = (1 - s.team) as 0 | 1, inside = s.pos.z * -sd > w.rear(foeT) - 30
       // a közeli drónkezelő értékes célpont
       this.prey = null
       if (inside) for (const q of w.soldiers) if (q.team !== s.team && q.alive && q.role === 'op' && dist2(q.pos, s.pos) < 110 && (s.id + Math.floor(w.time / 40)) % 2) this.prey = q
-      const own = w.flags.filter(f => f.home === s.team && f.up), foe = w.flags.filter(f => f.home !== s.team && !f.up)
-      if (this.defend && !own.length) this.defend = false
-      const list = (s.role === 'op' || this.defend) && own.length ? own : foe
-      let best: Flag | null = null, bd = 1e9
-      for (const f of list) {
-        const mates = w.soldiers.filter(q => q !== s && q.alive && q.team === s.team && q.brain.goal === f).length
-        const d = dist2(f.pos, s.pos) + mates * 90 + (this.goal === f ? -60 : 0) + ((s.id * 37 + f.idx * 61) % 100)
-        if (d < bd) { bd = d; best = f }
-      }
+      const best = s.role === 'op' ? null : ((this.defend || w.time < w.dig[s.team]) && w.forward(s.team)) || w.target(s.team)
       const to = this.prey?.pos ?? best?.pos
-      if (to && (best !== this.goal || this.prey || !this.route.length)) this.route = path(w, s.pos, to, Math.abs(s.pos.z) < C.zone ? 1 : 0.3, s.id + Math.floor(w.time / 60))
+      if (to && (best !== this.goal || this.prey || !this.route.length)) this.route = path(w, s.pos, to, inside ? 0.3 : 1, s.id + Math.floor(w.time / 60))
       this.goal = best
     }
     const f = this.goal
     if (!this.prey && f && dist2(f.pos, s.pos) < C.flagRadius - 0.8 && w.canUse(s, f)) { c.use = true; c.stance = 1; this.turn(this.t * 0.9, 0, dt, 1.5); return }
-    if (!this.prey && f && !w.canUse(s, f)) { this.rethink = 0; this.goal = null }
+    if (!this.prey && f && f === w.forward(s.team)) { // őrség: a zászló körül guggolva figyel előre
+      if (dist2(f.pos, s.pos) < 6 + (s.id % 4) * 3) { this.route = []; c.stance = 1; this.turn((sd < 0 ? Math.PI : 0) + Math.sin(this.t * 0.35 + s.id) * 1.3, 0, dt, 2); return }
+    } else if (!this.prey && f && !w.canUse(s, f)) { this.rethink = 0; this.goal = null }
     this.follow(dt)
   }
 
@@ -209,8 +216,9 @@ export class Brain {
     this.turn(yawTo(s.pos, around(T, s.pos, p)) + (this.sideT > 0 ? this.side : 0), 0, dt, 6)
     c.mz = 1
     const f = T.sample(T.forest, s.pos.x, s.pos.z)
-    c.sprint = Math.abs(s.pos.z) < C.zone && f < 0.4 && c.stance === 0 && s.stamina > 1
-    if (Math.abs(s.pos.z) > C.zone && s.role === 'inf' && this.route.length < 3) c.stance = 1
+    const close = !!this.goal && dist2(this.goal.pos, s.pos) < 45
+    c.sprint = !close && f < 0.4 && c.stance === 0 && s.stamina > 1
+    if (close && !this.defend && this.route.length < 2) c.stance = 1
     this.stuckT += dt
     if (this.stuckT > 1.2) {
       if (dist2(this.last, s.pos) < 0.6) { this.side = (w.rand() < 0.5 ? -1 : 1) * 1.4; this.sideT = 1.1; c.jump = true }
@@ -228,7 +236,7 @@ export class Brain {
     this.aimT += dt; this.errT -= dt
     if (this.errT <= 0) {
       this.errT = 0.35
-      const e = ((0.075 / (1 + this.aimT * 1.1) + 0.012) * (id >= 1000 ? 1.9 : 1)) / sk
+      const e = ((0.075 / (1 + this.aimT * 1.1) + 0.012) * (id >= 1000 ? 1.9 : w.soldiers[id].human ? 1 : C.botAim)) / sk // bot bot ellen pontosabb, hogy mozogjon a front
       this.errA = (w.rand() - 0.5) * 2 * e; this.errP = (w.rand() - 0.5) * 1.4 * e
     }
     const e = eye(s), yaw = yawTo(e, p), pitch = Math.atan2(p.y - e.y, Math.hypot(p.x - e.x, p.z - e.z))
@@ -239,31 +247,27 @@ export class Brain {
 
   // ---- drónkezelő; true = a drón mód foglalkoztatja ----
   private operator(dt: number): boolean {
-    const { s, w, cmd: c } = this, T = w.terrain, sk = this.skill
+    const { s, w, cmd: c } = this, sk = this.skill
     let threat: Soldier | null = null
     for (const q of w.soldiers) if (q.team !== s.team && q.alive) {
       const d = dist2(q.pos, s.pos), loud = q.speed > 4.5 ? 26 : q.speed > 2.6 ? 17 : q.speed > 0.4 ? 7 : 2.5
       if (d < loud || (d < 60 && w.time - q.firedAt < 0.4)) threat = q
     }
     if (threat && w.rand() < dt * 2.2 * sk) { this.alarm = 4; this.alarmAt = { ...threat.pos }; this.wait = 5 }
-    const own = w.flags.filter(f => f.home === s.team && f.up)
-    const ops = w.soldiers.filter(q => q.team === s.team && q.role === 'op' && q.alive && !q.human)
-    const near = own.length >= 2 ? own.map(f => ops.reduce((a, b) => (dist2(a.pos, f.pos) < dist2(b.pos, f.pos) ? a : b))) : []
-    const fix = own.length >= 4 || near[0] === s
     if (s.mode === 'drone') {
-      if (this.alarm > 0 || (fix && this.hunt < 0 && s.drone)) { c.drone = true; return true }
+      if (this.alarm > 0) { c.drone = true; return true }
       if (s.drone) this.fly(s.drone, dt, sk)
       else c.yaw = s.yaw
       return true
     }
     this.wait -= dt
-    if (this.alarm > 0 || fix) return false
+    if (this.alarm > 0) return false
     let foe = false
     for (const q of w.soldiers) if (q.team !== s.team && w.time - s.seen[q.id] < 1.5) foe = true
     if (foe) return false
     // vissza a fedezékbe, aztán indítás
-    const post = T.posts.filter(p => p.team === s.team).reduce((a, b) => (dist2(a, s.pos) < dist2(b, s.pos) ? a : b))
-    if (dist2(post, s.pos) > 5) { if (this.goal || !this.route.length) { this.goal = null; this.route = path(w, s.pos, { x: post.x, y: 0, z: post.z + side(s.team) * 1.5 }, 0, 1) } c.stance = 0; this.follow(dt); return true }
+    const post = w.posts(s.team).reduce((a, b) => (dist2(a, s.pos) < dist2(b, s.pos) ? a : b))
+    if (dist2(post, s.pos) > 5) { const end = this.route.at(-1); if (this.goal || !end || dist2(end, post) > 4) { this.goal = null; this.route = path(w, s.pos, { x: post.x, y: 0, z: post.z + side(s.team) * 1.5 }, 0, 1) } c.stance = 0; this.follow(dt); return true }
     this.goal = null; this.route = []
     c.stance = 1
     this.turn(this.t * 0.7, 0, dt, 2)
@@ -283,7 +287,7 @@ export class Brain {
   }
 
   private fly(d: Drone, dt: number, sk: number) {
-    const { s, w, cmd: c } = this, T = w.terrain, sd = side(s.team)
+    const { s, w, cmd: c } = this, T = w.terrain, sd = side(s.team), L = w.line[s.team]
     // hőkamera: ha gyanús mozgást lát, és a napszak engedi
     const hint = this.hunt < 0 && w.day.heat > 0.5 && d.battery > 25 && w.soldiers.some(q => q.team !== s.team && q.alive && d.aw[q.id] > 0.3)
     c.use = d.thermal ? !hint && d.aw.every(a => a < 0.05) : hint
@@ -296,7 +300,7 @@ export class Brain {
       for (const q of w.soldiers) if (q.team !== s.team && q.alive && w.time - d.seen[q.id] < 0.4 && !w.terrain.inside(q.pos)) { const l = dist(q.pos, d.pos); if (l < bd) { bd = l; t = q; this.hunt = q.id; this.aimT = 0 } }
       // egy társ drónja által jelzett célpont felé fordul
       if (!t) for (const o of w.drones) if (o !== d && !o.falling && o.team === d.team) for (const q of w.soldiers)
-        if (q.team !== s.team && q.alive && w.time - o.seen[q.id] < 1 && dist2(q.pos, d.pos) < 260 && q.pos.z * sd > -C.signalFade) this.patrol = { ...q.pos }
+        if (q.team !== s.team && q.alive && w.time - o.seen[q.id] < 1 && dist2(q.pos, d.pos) < 260 && q.pos.z * sd > L - C.signalFade) this.patrol = { ...q.pos }
     }
     if (t) {
       this.aimT += dt; this.errT -= dt
@@ -311,11 +315,11 @@ export class Brain {
     }
     // járőrözés a saját térfél fölött
     if (!this.patrol || dist2(this.patrol, d.pos) < 14) {
-      const depth = d.battery > C.battery * 0.75 && !this.patrol ? 250 + w.rand() * 250 : w.rand() < 0.2 ? C.zone + w.rand() * (C.safe - 40) : -30 + w.rand() * (C.zone - 40)
-      this.patrol = { x: clamp((this.patrol?.x ?? s.pos.x) + (w.rand() - 0.5) * 420, -C.halfW + 30, C.halfW - 30), y: 0, z: sd * depth }
+      const depth = Math.min(C.zone + C.safe - 20, w.rand() < 0.15 ? w.rear(s.team) + w.rand() * 150 : L - C.signalFade + 10 + w.rand() * 190), post = w.forward(s.team) ?? w.target(s.team)!, next = w.target(s.team) ?? post // a küzdelem a két zászló között folyik
+      this.patrol = { x: clamp((w.rand() < 0.5 ? post : next).pos.x + (w.rand() - 0.5) * 260, -C.halfW + 30, C.halfW - 30), y: 0, z: sd * depth }
     }
     // fogyó akkuval leszáll, és lesben vár
-    if (d.battery < 45 && d.battery > 15 && !this.rested && d.pos.z * sd > 20 && d.pos.z * sd < C.zone - 40 && T.isFree(d.pos.x, d.pos.z, 3) && T.sample(T.forest, d.pos.x, d.pos.z) < 0.5) this.landing = true
+    if (d.battery < 45 && d.battery > 15 && !this.rested && d.id % 3 === 0 && d.pos.z * sd > L - 80 && d.pos.z * sd < w.rear(s.team) - 40 && T.isFree(d.pos.x, d.pos.z, 3) && T.sample(T.forest, d.pos.x, d.pos.z) < 0.5) this.landing = true
     if (this.landing) { c.up = -1; if (T.inCanopy(d.pos)) this.landing = false; return }
     const ahead = 14, f = { x: d.pos.x - Math.sin(c.yaw) * ahead, z: d.pos.z - Math.cos(c.yaw) * ahead }
     const want = Math.max(T.height(d.pos.x, d.pos.z), T.height(f.x, f.z)) + 26 + (s.id % 5) * 3

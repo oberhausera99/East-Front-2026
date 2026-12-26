@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>Halálzóna</title>
-<meta name="claude:search" content="Browser 3D first-person war game in Hungarian with bots. The player picks the blue or red team and plays as infantry sneaking through a drone-patrolled kill zone, or as an FPV drone operator hunting infiltrators. Capture-the-flag style goal: raise five flags in the enemy rear. Low-poly autumn battlefield with forests, marshes, hills and trenches.">
+<meta name="claude:search" content="Browser 3D first-person war game in Hungarian with bots. The player picks the blue or red team and plays as infantry sneaking through a drone-patrolled kill zone, or as an FPV drone operator hunting infiltrators. Goal: capture five flag points in sequence; each one pushes the front line, the drone zone and the spawn points forward. Low-poly autumn battlefield with forests, marshes, hills and trenches.">
 </head>
 <body>
 <canvas id="gl"></canvas>
@@ -12,7 +12,7 @@
 <canvas id="over"></canvas>
 
 <div id="hud" hidden>
-  <div id="top"><div id="sA" class="pips"></div><div><div id="clock">20:00</div><div id="phase"></div></div><div id="sB" class="pips"></div></div>
+  <div id="top"><div id="sA" class="num"></div><div><div id="clock">20:00</div><div id="row" class="pips"></div><div id="phase"></div></div><div id="sB" class="num"></div></div>
   <div id="log" aria-live="polite"></div>
   <div id="alert"></div>
   <div id="use"><span id="useT"></span><i><b id="useB"></b></i></div>
@@ -31,7 +31,7 @@
 <main id="menu">
   <div class="panel">
     <h1>Halálzóna</h1>
-    <p class="lead">Juss át a drónok vadászterületén, és tűzd ki mind az öt zászlót az ellenség hátországában.</p>
+    <p class="lead">Öt zászlóhely sorakozik a két hátország között. Minden kitűzött zászlóval előretolódik a front; akié mind az öt, az nyer.</p>
     <fieldset><legend>Csapat</legend><div class="opts two" id="team">
       <button class="blue" data-v="0" aria-pressed="true"><strong>Kék</strong></button><button class="red" data-v="1" aria-pressed="false"><strong>Vörös</strong></button></div></fieldset>
     <fieldset><legend>Szerep</legend><div class="opts" id="role">

@@ -1,7 +1,7 @@
 # Halálzóna (East Front 2026)
 
-Belső nézetes 3D háborús játék böngészőben. Két csapat próbál átjutni a másik drónokkal ellenőrzött halálzónáján,
-hogy az ellenséges hátországban egyszerre mind az öt zászlóját kitűzze. Jelenleg egyjátékos, botokkal (16 a 16 ellen).
+Belső nézetes 3D háborús játék böngészőben. Öt zászlóhely sorakozik a két hátország között (2 kék, 1 üres, 2 vörös); mindig csak a soron következőért
+lehet küzdeni. Minden kitűzött zászlóval előretolódik a csapat halálzónája, hátországa és éledési helye. Akié mind az öt, az nyer. Jelenleg egyjátékos, botokkal (16 a 16 ellen).
 Minden játékosnál négy tárgy van (1–4): kés, pisztoly, géppuska, 3 kézigránát; az értékeik a `src/config.ts` `WEAPONS` és `NADE` részében állíthatók.
 A házak, falak, homokzsákok, roncsok és fák szétlőhetők és szétrobbanthatók, a robbanások krátert vájnak a talajba (`BREAK` a `src/config.ts`-ben).
 
@@ -43,4 +43,4 @@ npm run update
 
 A megváltozott `update/` mappát a `main` ágra kell feltölteni. Új teljes csomag csak akkor kell, ha a `desktop/main.cjs` vagy az Electron változik.
 
-Ellenőrzések: `node test/drone.ts` (a drón szabályai), `node test/weapons.ts` (a fegyverek szabályai), `node test/weather.ts` és `node test/weather.cjs <mappa>` (eső és köd), `node test/destroy.ts` (a rombolás szabályai), `node test/destroy.cjs <mappa>` (a rombolás képei), `node test/items.cjs <mappa>` (tárgyak a képernyőn), `xvfb-run -a node test/updater.cjs <program>` (a frissítő).
+Ellenőrzések: `node test/flags.ts` (a zászlósor szabályai), `node test/drone.ts` (a drón szabályai), `node test/weapons.ts` (a fegyverek szabályai), `node test/weather.ts` és `node test/weather.cjs <mappa>` (eső és köd), `node test/destroy.ts` (a rombolás szabályai), `node test/destroy.cjs <mappa>` (a rombolás képei), `node test/items.cjs <mappa>` (tárgyak a képernyőn), `xvfb-run -a node test/updater.cjs <program>` (a frissítő).

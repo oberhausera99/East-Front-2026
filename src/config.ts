@@ -1,8 +1,17 @@
 /** Minden hangolható játékérték egy helyen. Távolság: méter, idő: másodperc, sebesség: m/s. */
 export const C = {
   halfW: 400,        // a pálya fél szélessége
-  zone: 600,         // a halálzóna mélysége a frontvonaltól, mindkét irányban
-  safe: 250,         // a biztonsági zóna mélysége
+  zone: 600,         // középtől eddig a pálya vége előtti állandó hátországig
+  safe: 250,         // az állandó hátország mélysége
+  row: 170,          // a zászlósorok távolsága; középen a semleges zászló
+  depth: 330,        // a halálzóna mélysége a saját első zászló vonala mögött; mögötte kezdődik a hátország
+  frontSpeed: 40,    // ilyen gyorsan tolódik át a front új zászlónál
+  spawnBack: 110,    // legalább ennyivel az első zászló mögött élednek a gyalogosok
+  wave: 65, waveShift: 0,   // a gyalogos botok ennyi másodpercenként, egyszerre élednek újra: egy szétvert roham után rés nyílik
+  digIn: 0,          // foglalás után ennyi ideig a botok az új zászlót biztosítják
+  spawnWide: 110,    // és ennyire szóródnak szét oldalra
+  botAim: 0.4,       // a botok célzási hibájának szorzója egymás ellen (emberre 1)
+  guards: 0,         // ennyi bot őrzi a saját első zászlót
   teamSize: 16,
   operators: 4,      // ennyi drónkezelő csapatonként
   matchTime: 20 * 60,
@@ -15,10 +24,8 @@ export const C = {
   marshSpeed: 0.6, forestSpeed: 0.88,
 
   hp: 100, regenDelay: 8, regen: 12,
-  // A gyalogosok átlagos előrejutása (kiesettek: 0) mozgatja az újraéledési vonalat: (átlag - frontLag) * frontPush, legfeljebb frontMax méter.
-  frontLag: 200, frontPush: 1, frontMax: 350, frontCount: 450,   // frontCount: egy katona legfeljebb ennyivel számít bele
   switchTime: 3,                     // újraéledés szerepváltás után gyalogosként (kezelőként ilyenkor is respawnOp)
-  respawnInf: 6, respawnOp: 25, spawnShield: 3,
+  respawnInf: 6, respawnLag: 5, respawnOp: 25, spawnShield: 3,
 
   recoil: [0.0085, 0.0034, 0.0019],              // felrúgás állva / guggolva / hasalva, radián lövésenként
   spread: [0.024, 0.0105, 0.006],               // szórás állva / guggolva / hasalva
@@ -27,7 +34,7 @@ export const C = {
   battery: 110, droneReload: 4, botDroneWait: 15,   // új drón ennyi idő múlva; a botok ennyivel többet várnak
   goggles: 1.2,
   landSpeed: 6.5, motion: 45,        // ennél lassabban leszállva nem robban; ilyen közel jelzi a mozgást a földről
-  signalFade: 60, signalLost: 220,   // ennyivel a frontvonalon túl gyengül / szakad meg a jel
+  signalFade: 130, signalLost: 300,  // ennyivel a saját vonalon túl gyengül / szakad meg a jel
   blast: 16, blastKill: 5,          // repeszhatás: eddig sebez / eddig biztosan halálos (fedezék nélkül)
   airSense: 0.95,    // milyen gyorsan veszi észre a drón a katonát
   airView: 135, groundView: 150,     // észlelési távolságok
