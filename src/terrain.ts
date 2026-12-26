@@ -19,8 +19,10 @@ export function rng(seed: number) {
 }
 
 export type Tree = { x: number; y: number; z: number; r: number; h: number; cr: number; c0: number; kind: 0 | 1 | 2; rot: number }
-export type BoxKind = 'house' | 'wall' | 'sandbag' | 'wreck'
+export type BoxKind = 'house' | 'ceiling' | 'roof' | 'crate' | 'wall' | 'sandbag' | 'wreck'
 export type Box = { x: number; z: number; y0: number; y1: number; hw: number; hd: number; kind: BoxKind }
+/** Bejárható ház: falak ajtó- és ablaknyílásokkal, födém, tető. A doors pontok az ajtók közepe. */
+export type House = { x: number; z: number; y: number; h: number; hw: number; hd: number; along: boolean; parts: Box[]; doors: { x: number; z: number; nx: number; nz: number }[] }
 export type Post = { x: number; y: number; z: number; team: 0 | 1 }
 
 const CELL = 4, HASH = 8
@@ -35,6 +37,7 @@ export class Terrain {
   dirt = new Float32Array(NX * NZ)
   trees: Tree[] = []
   boxes: Box[] = []
+  houses: House[] = []
   posts: Post[] = []
   private hash = new Map<number, number[]>()
   private stamp: Int32Array
@@ -103,9 +106,42 @@ export class Terrain {
       }
   }
   private free(x: number, z: number, r: number) {
-    return this.boxes.every(b => Math.abs(b.x - x) > b.hw + r || Math.abs(b.z - z) > b.hd + r)
+    const out = (b: { x: number; z: number; hw: number; hd: number }) => Math.abs(b.x - x) > b.hw + r || Math.abs(b.z - z) > b.hd + r
+    return this.houses.every(out) && this.boxes.every(b => Math.abs(b.x - x) > b.hw + r || Math.abs(b.z - z) > b.hd + r)
   }
   isFree(x: number, z: number, r: number) { return this.free(x, z, r) && this.sample(this.marsh, x, z) < 0.3 }
+
+  /** Ház a kiegyengetett talajon. L: hosszanti, W: keresztirányú félméret. */
+  private house(x: number, z: number, hw: number, hd: number, h: number, flip: number) {
+    const y = this.height(x, z), R = 11
+    for (let j = 0; j < NZ; j++) { const dz = Math.abs(Z0 + j * CELL - z) - hd; if (dz < R) for (let i = 0; i < NX; i++) {
+      const dx = Math.abs(X0 + i * CELL - x) - hw; if (dx >= R) continue
+      const k = j * NX + i; this.h[k] = lerp(y, this.h[k], smooth(4.2, R, Math.max(dx, dz)))
+    } }
+    const along = hd > hw, L = along ? hd : hw, W = along ? hw : hd, t = 0.14
+    const H: House = { x, z, y, h, hw, hd, along, parts: [], doors: [] }
+    // helyi tengelyek: l a hosszanti, w a keresztirány
+    const add = (l0: number, l1: number, w0: number, w1: number, y0: number, y1: number, kind: BoxKind = 'house') => {
+      const l = ((l0 + l1) / 2) * flip, w = ((w0 + w1) / 2) * flip, a = (l1 - l0) / 2, b = (w1 - w0) / 2
+      H.parts.push(along ? { x: x + w, z: z + l, hw: b, hd: a, y0: y + y0, y1: y + y1, kind } : { x: x + l, z: z + w, hw: a, hd: b, y0: y + y0, y1: y + y1, kind })
+    }
+    const HEAD = 2.5, SILL = 0.8
+    const wall = (len: number, holes: { c: number; w: number; sill: number }[], put: (a: number, b: number, y0: number, y1: number) => void) => {
+      let from = -len
+      for (const q of holes) { put(from, q.c - q.w, -1, h); if (q.sill) put(q.c - q.w, q.c + q.w, -1, q.sill); put(q.c - q.w, q.c + q.w, HEAD, h); from = q.c + q.w }
+      put(from, len, -1, h)
+    }
+    for (const s of [-1, 1]) {
+      wall(L, [{ c: -L * 0.58, w: 0.6, sill: SILL }, { c: 0, w: 0.75, sill: 0 }, { c: L * 0.58, w: 0.6, sill: SILL }], (a, b, y0, y1) => add(a, b, s * W - t, s * W + t, y0, y1))
+      wall(W - t, [{ c: 0, w: 0.6, sill: SILL }], (a, b, y0, y1) => add(s * L - t, s * L + t, a, b, y0, y1))
+      H.doors.push(along ? { x: x + s * W, z, nx: s, nz: 0 } : { x, z: z + s * W, nx: 0, nz: s })
+    }
+    add(-L - t, L + t, -W - t, W + t, h, h + 0.15, 'ceiling')
+    for (const [a, b, k] of [[0, 0.18, 0.46], [0.18, 0.36, 0.28], [0.36, 0.54, 0.1]]) add(-L - 0.4, L + 0.4, -W * 2 * k, W * 2 * k, h + 0.15 + a * W * 2, h + 0.15 + b * W * 2, 'roof')
+    add(-L + 0.4, -L + 1.7, -W + 0.4, -W + 1.2, 0, 0.9, 'crate'); add(L - 1.3, L - 0.4, W - 1.6, W - 0.4, 0, 0.75, 'crate')
+    this.houses.push(H)
+  }
+  inside(p: { x: number; z: number }, m = 0): House | null { return this.houses.find(h => Math.abs(p.x - h.x) < h.hw + m && Math.abs(p.z - h.z) < h.hd + m) ?? null }
 
   private build(r: () => number) {
     const add = (x: number, z: number, hw: number, hd: number, height: number, kind: BoxKind) => {
@@ -130,7 +166,7 @@ export class Terrain {
         both(s => fn(x * s, z * s, a, b, s))
       }
     }
-    scatter(13, C.zone + 25, C.zone + C.safe - 15, 14, (x, z, a, b) => add(x, z, a > 0.5 ? 4 : 5.5, a > 0.5 ? 5.5 : 4, 3 + b * 0.8, 'house'))
+    scatter(13, C.zone + 25, C.zone + C.safe - 15, 19, (x, z, a, b, s) => this.house(x, z, a > 0.5 ? 4 : 5.5, a > 0.5 ? 5.5 : 4, 3 + b * 0.5, s))
     scatter(11, 70, C.zone - 20, 14, (x, z, a, b) => {
       const w = 4 + a * 1.5, d = 4 + b * 1.5
       add(x - w, z, 0.3, d, 1 + b * 2, 'wall'); add(x + w, z + d * 0.4, 0.3, d * 0.6, 2.4, 'wall')
@@ -194,6 +230,11 @@ export class Terrain {
       const t = rayBox(o, d, b)
       if (t >= 0 && t < best) best = t
     }
+    for (const h of this.houses) {
+      const t = rayBox(o, d, { x: h.x, z: h.z, hw: h.hw + 0.8, hd: h.hd + 0.8, y0: h.y - 1, y1: h.y + h.h + 7, kind: 'house' })
+      if (t < 0 || t >= best) continue
+      for (const b of h.parts) { const q = rayBox(o, d, b); if (q >= 0 && q < best) best = q }
+    }
     // domborzat
     for (let t = 0.4; t < best;) {
       const y = o.y + d.y * t, gap = y - this.height(o.x + d.x * t, o.z + d.z * t)
@@ -234,13 +275,14 @@ export class Terrain {
     return r.t < L - 0.6 ? 0 : r.clear
   }
 
+  private boxesNear(p: V3) { const h = this.inside(p, 1.5); return h ? h.parts : this.boxes }
   /** Kör alakú test kitolása fákból és dobozokból. */
   push(p: V3, rad: number, height: number) {
     for (const id of this.treesNear(p.x, p.z)) {
       const t = this.trees[id], dx = p.x - t.x, dz = p.z - t.z, d = Math.hypot(dx, dz), R = t.r + rad
       if (d < R && d > 1e-4) { p.x = t.x + (dx / d) * R; p.z = t.z + (dz / d) * R }
     }
-    for (const b of this.boxes) {
+    for (const b of this.boxesNear(p)) {
       if (p.y >= b.y1 - 0.05 || p.y + height < b.y0) continue
       const dx = p.x - b.x, dz = p.z - b.z, ox = b.hw + rad - Math.abs(dx), oz = b.hd + rad - Math.abs(dz)
       if (ox > 0 && oz > 0) { if (ox < oz) p.x += dx < 0 ? -ox : ox; else p.z += dz < 0 ? -oz : oz }
@@ -249,7 +291,7 @@ export class Terrain {
   /** A talaj vagy a doboz teteje, amin állni lehet. */
   floor(p: V3) {
     let y = this.height(p.x, p.z)
-    for (const b of this.boxes) if (p.y >= b.y1 - 0.3 && Math.abs(p.x - b.x) < b.hw + 0.2 && Math.abs(p.z - b.z) < b.hd + 0.2) y = Math.max(y, b.y1)
+    for (const b of this.boxesNear(p)) if (p.y >= b.y1 - 0.3 && Math.abs(p.x - b.x) < b.hw + 0.2 && Math.abs(p.z - b.z) < b.hd + 0.2) y = Math.max(y, b.y1)
     return y
   }
 }

@@ -12,7 +12,7 @@ const { _electron } = require('playwright'), path = require('path'), out = proce
   await p.keyboard.press('w'); await p.keyboard.press('r'); await p.waitForTimeout(400) // Ctrl+W és Ctrl+R nem zárhat be semmit
   const alive = await p.evaluate(() => !!halalzona.me); await p.keyboard.up('Control'); await p.waitForTimeout(500); const released = await p.evaluate(() => halalzona.me.stance)
   // három társ és egy ellenség elénk
-  await p.evaluate(() => { const g = halalzona, w = g.world, me = g.me, h = w.terrain.boxes.find(b => b.kind === 'house' && b.z < -620); me.hp = 1e6; Object.assign(me.pos, { x: h.x + 9, z: h.z - 14 }); g.input.yaw = Math.PI; g.input.pitch = -.03
+  await p.evaluate(() => { const g = halalzona, w = g.world, me = g.me, h = w.terrain.houses.find(b => b.z < -620); me.hp = 1e6; Object.assign(me.pos, { x: h.x + 9, z: h.z - 14 }); g.input.yaw = Math.PI; g.input.pitch = -.03
     const put = (q, x, z, st) => { q.brain.think = () => ({ mx: 0, mz: 0, up: 0, yaw: 0.4, pitch: 0, stance: st }); q.alive = true; q.hp = 1e6; q.role = 'op'; q.mode = 'foot'; if (q.team !== me.team) q.role = 'inf'; Object.assign(q.pos, { x: me.pos.x + x, z: me.pos.z + z }) }
     const f = w.soldiers.filter(q => q !== me && q.team === me.team), e = w.soldiers.find(q => q.team !== me.team && q.role === 'inf'); put(f[4], 3, 9, 0); put(f[5], -3, 12, 1); put(f[6], 7, 45, 0); put(e, 0, 7, 0); g.e = e })
   await p.waitForTimeout(1500); await p.evaluate(() => { const g = halalzona, e = g.e.pos, m = g.me.pos; g.input.yaw = Math.atan2(m.x - e.x, m.z - e.z); g.input.pitch = Math.atan2(e.y + 1.2 - m.y - 1.65, Math.hypot(e.x - m.x, e.z - m.z)) }); await p.waitForTimeout(500)

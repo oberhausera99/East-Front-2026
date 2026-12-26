@@ -117,7 +117,7 @@ export class World {
     this.setRole(s, role)
     if (!s.alive || s.role === role) return
     s.alive = false; s.hp = 0
-    if (s.drone) this.drop(s.drone)
+    if (s.drone) this.plummet(s.drone)
     s.mode = 'foot'; s.useFlag = -1; s.use = 0; s.respawn = C.switchTime
     this.events.push({ t: 'kill', killer: null, victim: s, how: 'switch' })
   }
@@ -283,7 +283,7 @@ export class World {
     v *= clamp(1 - slope * 0.55, 0.3, 1.1)
     const ox = p.x, oz = p.z
     p.x += dx * v * dt; p.z += dz * v * dt
-    T.push(p, 0.35, 1.6)
+    T.push(p, 0.35, [1.6, 1.15, 0.5][s.stance])
     p.x = clamp(p.x, -C.halfW, C.halfW); p.z = clamp(p.z, -C.zone - C.safe, C.zone + C.safe)
     if (s.role === 'op') { const sd = side(s.team); if (p.z * sd < C.zone + 1) p.z = sd * (C.zone + 1) }
     const moved = Math.hypot(p.x - ox, p.z - oz) / Math.max(dt, 1e-4)
@@ -352,7 +352,7 @@ export class World {
   canUse(s: Soldier, f: Flag) { return f.home === s.team ? f.up : !f.up }
 
   private leaveDrone(s: Soldier) {
-    if (s.drone) this.drop(s.drone)
+    if (s.drone) this.plummet(s.drone)
     s.mode = 'foot'; s.goggles = 0
   }
   private killDrone(d: Drone, explode: boolean) {
@@ -372,6 +372,8 @@ export class World {
     d.falling = true
     this.release(d)
   }
+  /** A kezelő magára hagyta: a drón azonnal, kő módjára lezuhan. */
+  private plummet(d: Drone) { d.vel.x *= 0.1; d.vel.z *= 0.1; d.vel.y = Math.min(d.vel.y, -12); this.drop(d) }
   private fall(d: Drone, dt: number) {
     d.vel.y -= 11 * dt; d.vel.x *= 1 - dt * 0.25; d.vel.z *= 1 - dt * 0.25; d.yaw += dt * 9
     const v = Math.hypot(d.vel.x, d.vel.y, d.vel.z), u = v3(d.vel.x / v, d.vel.y / v, d.vel.z / v), hit = this.terrain.ray(d.pos, u, v * dt + 0.2), go = Math.min(v * dt, Math.max(0, hit.t - 0.1))
@@ -384,9 +386,12 @@ export class World {
     if (!s.drone) {
       s.goggles -= dt
       if (s.goggles > 0) return
-      const n = this.soldiers.length
+      const n = this.soldiers.length, from = v3(s.pos.x, s.pos.y + 5, s.pos.z), home = T.inside(s.pos)
+      if (home) { // házból az ajtón kívülről indul
+        const q = home.doors.reduce((a, b) => (dist2(v3(a.x, 0, a.z), s.pos) < dist2(v3(b.x, 0, b.z), s.pos) ? a : b)); from.x = q.x + q.nx * 2.2; from.z = q.z + q.nz * 2.2; from.y = home.y + 1.6
+      }
       s.drone = {
-        id: ++this.droneId, team: s.team, owner: s, pos: v3(s.pos.x, s.pos.y + 5, s.pos.z), vel: v3(0, 6, 0), yaw: s.yaw, pitch: 0, hp: C.droneHp, battery: C.battery,
+        id: ++this.droneId, team: s.team, owner: s, pos: from, vel: v3(0, 6, 0), yaw: s.yaw, pitch: 0, hp: C.droneHp, battery: C.battery,
         signal: 1, alive: true, aw: new Float32Array(n), seen: new Float32Array(n).fill(-99), tick: 0, leafy: false, falling: false, thermal: false, landed: false, landedAt: -99, motion: -99,
       }
       this.drones.push(s.drone)
@@ -448,14 +453,10 @@ export class World {
     return true
   }
 
-  /** A biztonsági zónákban a zavarás miatt a robbanófej nem éles. */
-  armed(d: Drone) { return Math.abs(d.pos.z) < C.zone }
   detonate(d: Drone) {
-    const live = this.armed(d)
-    this.killDrone(d, live)
-    if (!live) return
+    this.killDrone(d, true)
     for (const s of this.soldiers) {
-      if (!s.alive || s.team === d.team || Math.abs(s.pos.z) > C.zone) continue
+      if (!s.alive || s.team === d.team) continue
       const r = dist(mid(s), d.pos)
       if (r > C.blast) continue
       // A repeszek egyenes vonalban szállnak: a test három pontjából annyi sérül, amennyit nem véd fedezék.

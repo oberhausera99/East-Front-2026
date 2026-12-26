@@ -66,7 +66,8 @@ export class Hud {
       im.data.set([q[0] * l * con, q[1] * l * con, q[2] * l * con, 255], (j * W + i) * 4)
     }
     g.putImageData(im, 0, 0); g.fillStyle = '#e4dcc4'
-    for (const b of T.boxes) if (b.kind === 'house' || b.kind === 'wall') g.fillRect((b.x * s + C.halfW) / 2 - b.hw / 2, (b.z * s + C.zone + C.safe) / 2 - b.hd / 2, Math.max(1.2, b.hw), Math.max(1.2, b.hd))
+    for (const b of T.houses) g.fillRect((b.x * s + C.halfW) / 2 - b.hw / 2, (b.z * s + C.zone + C.safe) / 2 - b.hd / 2, b.hw, b.hd)
+    for (const b of T.boxes) if ( b.kind === 'wall') g.fillRect((b.x * s + C.halfW) / 2 - b.hw / 2, (b.z * s + C.zone + C.safe) / 2 - b.hd / 2, Math.max(1.2, b.hw), Math.max(1.2, b.hd))
     return c
   }
   /** Térkép rajzolása adott középponttal és méretaránnyal (képpont / méter). */
@@ -195,12 +196,11 @@ export class Hud {
     $('stat').hidden = !me.alive || fly; $('ammo').hidden = !me.alive || fly; $('osd').hidden = !fly || !d
     $('aN').textContent = String(me.ammo); $('aT').textContent = me.reload > 0 ? 'Tárazás…' : me.role === 'op' ? (me.droneCd > 0 ? `Új drón: ${Math.ceil(me.droneCd)} mp` : 'Drón kész [F]') : ''
     if (d) {
-      const T = w.terrain, armed = w.armed(d)
+      const T = w.terrain
       $('oBat').textContent = `Akku ${Math.ceil((d.battery / C.battery) * 100)}%`; $('oBat').style.color = d.battery < 20 ? '#ff7a5c' : ''
       $('oSig').textContent = `Jel ${Math.round(d.signal * 100)}%`; $('oSig').style.color = d.signal < 0.6 ? '#ff7a5c' : ''
       $('oAlt').textContent = `${Math.round(d.pos.y - T.height(d.pos.x, d.pos.z))} m`; $('oSpd').textContent = `${Math.round(Math.hypot(d.vel.x, d.vel.y, d.vel.z) * 3.6)} km/h`
       $('oHot').textContent = d.thermal ? (w.day.heat < 0.5 ? 'Hőkép: gyenge' : 'Hőkép be') : 'Hőkép [E]'; $('oHot').style.color = d.thermal ? '#ffe9a8' : '#cfc8b3'
-      $('oArm').textContent = armed ? 'Éles' : 'Nem éles'; $('oArm').style.color = armed ? '#ff7a5c' : '#cfc8b3'
     }
     // figyelmeztetések
     let a = '', c = ''
@@ -215,9 +215,8 @@ export class Hud {
       else if (this.msgT > 0) a = this.msg
       else if (d?.landed) a = 'Lesben a földön'
       else if (spotted) { a = 'Észrevettek'; c = '#ff7a5c' }
-      else if (drones.length && !fly && Math.abs(me.pos.z) < C.zone) { a = 'Drónt hallasz'; c = '#ffd98a' }
+      else if (drones.length && !fly) { a = 'Drónt hallasz'; c = '#ffd98a' }
       else if (d && d.signal < 0.6) { a = 'Gyenge jel, fordulj vissza'; c = '#ff7a5c' }
-      else if (d && !w.armed(d)) a = 'Repülj a halálzóna fölé'
     }
     if ($('alert').textContent !== a) $('alert').textContent = a
     $('alert').style.color = c

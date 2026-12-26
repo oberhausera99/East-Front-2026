@@ -162,17 +162,7 @@ export class View {
     const g: THREE.BufferGeometry[] = [], R = rng(11)
     for (const b of T.boxes) {
       const w = b.hw * 2, d = b.hd * 2, h = b.y1 - b.y0, y = (b.y0 + b.y1) / 2
-      if (b.kind === 'house') {
-        const wall = [0xa79c86, 0x8d8a7c, 0x9a7f66, 0xb3ab97][Math.floor(R() * 4)], along = d > w, L = along ? d : w, W = along ? w : d, ry = along ? 0 : Math.PI / 2
-        g.push(box(w, h, d, wall, b.x, y, b.z))
-        const roof = new THREE.CylinderGeometry(W * 0.62, W * 0.62, L + 0.9, 3, 1).rotateX(-Math.PI / 2) as THREE.BufferGeometry
-        roof.scale(1.08, 0.62, 1); g.push(part(roof, [0x5d4437, 0x4b4b4d, 0x6b4a39][Math.floor(R() * 3)], b.x, b.y1 + W * 0.17, b.z, 0, ry))
-        g.push(box(0.6, 1.5, 0.6, 0x6e5548, b.x + (along ? W * 0.2 : L * 0.25), b.y1 + W * 0.45, b.z + (along ? L * 0.25 : W * 0.2)))
-        for (const s of [-1, 1]) for (const q of [-0.55, 0, 0.55]) { // ablakok, ajtók
-          const top = q === 0 ? 1.1 : 1.25, H = q === 0 ? 2 : 1, dark = q === 0 ? 0x4b3a2c : 0x20262a
-          g.push(along ? box(0.08, H, 0.95, dark, b.x + s * b.hw, b.y1 - 3 + top + (h > 5 ? 0.4 : 0), b.z + q * b.hd) : box(0.95, H, 0.08, dark, b.x + q * b.hw, b.y1 - 3 + top + (h > 5 ? 0.4 : 0), b.z + s * b.hd))
-        }
-      } else if (b.kind === 'wall') {
+      if (b.kind === 'wall') {
         g.push(box(w, h, d, 0x8b7f6d, b.x, y, b.z))
         for (let i = 0; i < 4; i++) g.push(box(0.4 + R() * 0.5, 0.3, 0.4 + R() * 0.5, 0x75604f, b.x + (R() - 0.5) * (w + 2), T.height(b.x, b.z) + 0.1, b.z + (R() - 0.5) * (d + 2), R(), R() * 3))
       } else if (b.kind === 'sandbag') {
@@ -187,6 +177,15 @@ export class View {
         t.applyMatrix4(new THREE.Matrix4().makeRotationY(ry + (R() < 0.5 ? Math.PI : 0)).setPosition(b.x, base, b.z)); g.push(t)
         if (R() < 0.45) this.smokes.push({ x: b.x, y: b.y1 + 0.3, z: b.z })
       }
+    }
+    for (const H of T.houses) { // bejárható házak
+      const wall = [0xa79c86, 0x8d8a7c, 0x9a7f66, 0xb3ab97][Math.floor(R() * 4)], L = H.along ? H.hd * 2 : H.hw * 2, W = H.along ? H.hw * 2 : H.hd * 2, top = H.y + H.h + 0.15, ry = H.along ? 0 : Math.PI / 2
+      for (const b of H.parts) if (b.kind !== 'roof') g.push(box(b.hw * 2, b.y1 - b.y0, b.hd * 2, b.kind === 'house' ? wall : b.kind === 'crate' ? 0x6b5236 : 0xb09a7c, b.x, (b.y0 + b.y1) / 2, b.z))
+      g.push(box(H.hw * 2, 0.1, H.hd * 2, 0x6f5a42, H.x, H.y, H.z)) // padló
+      const roof = new THREE.CylinderGeometry(W * 0.62, W * 0.62, L + 0.9, 3, 1).rotateX(-Math.PI / 2) as THREE.BufferGeometry
+      roof.scale(1.08, 0.62, 1); g.push(part(roof, [0x5d4437, 0x4b4b4d, 0x6b4a39][Math.floor(R() * 3)], H.x, top + W * 0.19, H.z, 0, ry))
+      g.push(box(0.6, 1.5, 0.6, 0x6e5548, H.x + (H.along ? W * 0.2 : L * 0.25), top + W * 0.45, H.z + (H.along ? L * 0.25 : W * 0.2)))
+      for (const d of H.doors) for (const s of [-1, 1]) g.push(box(d.nx ? 0.34 : 0.12, 2.5, d.nx ? 0.12 : 0.34, 0x4b3a2c, d.x + d.nz * s * 0.75, H.y + 1.25, d.z + d.nx * s * 0.75)) // ajtófélfa
     }
     for (const p of T.posts) { // drónkezelői állás álcahálóval és antennával
       const net = new THREE.PlaneGeometry(9, 8, 6, 5).rotateX(-Math.PI / 2), a = net.attributes.position
@@ -230,11 +229,12 @@ export class View {
     im.visible = p.y - T.height(p.x, p.z) < 45
     if (!im.visible || Math.hypot(p.x - this.grassAt.x, p.z - this.grassAt.z) < 5) return
     this.grassAt = { x: p.x, z: p.z }
-    const o = new THREE.Object3D(), c = new THREE.Color(); let n = 0
+    const o = new THREE.Object3D(), c = new THREE.Color(), near = T.houses.filter(h => Math.hypot(h.x - p.x, h.z - p.z) < RAD + 10); let n = 0
     for (let j = Math.floor((p.z - RAD) / S); j < (p.z + RAD) / S; j++) for (let i = Math.floor((p.x - RAD) / S); i < (p.x + RAD) / S && n < 9000; i++) {
       const q = Math.sin(i * 127.1 + j * 311.7) * 43758.5, a = q - Math.floor(q), q2 = Math.sin(i * 269.5 + j * 183.3) * 28001.8, b = q2 - Math.floor(q2)
       const x = (i + a) * S, z = (j + b) * S, d = Math.hypot(x - p.x, z - p.z)
       if (d > RAD * (0.75 + a * 0.25) || (this.rest && d < 3.5)) continue
+      if (near.some(h => Math.abs(x - h.x) < h.hw + 0.35 && Math.abs(z - h.z) < h.hd + 0.35)) continue
       const f = T.sample(T.forest, x, z), m = T.sample(T.marsh, x, z), dirt = T.sample(T.dirt, x, z)
       if (a < dirt * 1.2 || b < f * 0.45) continue
       const h = (m > 0.4 ? 1.5 : f > 0.5 ? 0.6 : 0.95) * (0.65 + b * 0.6), y = T.height(x, z)

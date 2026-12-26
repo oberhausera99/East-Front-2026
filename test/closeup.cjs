@@ -12,7 +12,7 @@ const { chromium } = require('playwright'), path = require('path'), out = proces
   await p.keyboard.down('KeyF'); await p.waitForTimeout(400); await p.keyboard.up('KeyF'); await p.waitForTimeout(400)
   const back = await p.evaluate(() => halalzona.me.mode)
   // a saját hátországban, társakkal szemben
-  await p.evaluate(() => { const g = halalzona, w = g.world, s = w.soldiers.filter(q => q !== g.me).slice(0, 5); g.me.hp = 1e6; const o = w.terrain.boxes.find(b => b.kind === 'house' && b.z > 640); Object.assign(g.me.pos, { x: o.x + 9, z: o.z + 16 }); s.forEach((q, i) => { q.brain.think = () => ({ mx: 0, mz: i == 3 ? .5 : 0, up: 0, yaw: g.me.yaw + 2.6, pitch: 0, stance: i % 3 }); q.alive = true; q.hp = 1e6; q.role = 'op'; Object.assign(q.pos, { x: o.x + 5 + i * 1.7, z: o.z + 9 }) }); g.input.stance = 0; g.input.yaw = .1; g.input.pitch = -.05 })
+  await p.evaluate(() => { const g = halalzona, w = g.world, s = w.soldiers.filter(q => q !== g.me).slice(0, 5); g.me.hp = 1e6; const o = w.terrain.houses.find(b => b.z > 640); Object.assign(g.me.pos, { x: o.x + 9, z: o.z + 16 }); s.forEach((q, i) => { q.brain.think = () => ({ mx: 0, mz: i == 3 ? .5 : 0, up: 0, yaw: g.me.yaw + 2.6, pitch: 0, stance: i % 3 }); q.alive = true; q.hp = 1e6; q.role = 'op'; Object.assign(q.pos, { x: o.x + 5 + i * 1.7, z: o.z + 9 }) }); g.input.stance = 0; g.input.yaw = .1; g.input.pitch = -.05 })
   await p.waitForTimeout(1300); await p.screenshot({ path: path.join(out, 'b-squad.png') })
   await p.mouse.down({ button: 'right' }); await p.waitForTimeout(1200); await p.screenshot({ path: path.join(out, 'c-ads.png') })
   console.log({ back, errs }); await b.close()
