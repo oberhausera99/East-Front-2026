@@ -150,8 +150,8 @@ export class Terrain {
       this.boxes.push({ x, z, y0: y - 1.5, y1: top, hw, hd, kind })
     }
     const both = (fn: (s: number) => void) => { fn(1); fn(-1) }
-    for (const px of [-240, 0, 240]) {
-      const x = px + (r() - 0.5) * 90, z = C.zone + 75 + r() * 110
+    for (const px of [-300, -150, 0, 150, 300]) {
+      const x = px + (r() - 0.5) * 50, z = C.zone + 75 + r() * 110
       both(s => {
         const X = x * s, Z = z * s
         add(X - 3.2, Z, 0.45, 3, 1.25, 'sandbag'); add(X + 3.2, Z, 0.45, 3, 1.25, 'sandbag'); add(X, Z - s * 3, 3.6, 0.45, 1.25, 'sandbag')
@@ -275,6 +275,17 @@ export class Terrain {
     return r.t < L - 0.6 ? 0 : r.clear
   }
 
+  /** A legközelebbi felület normálisa egy becsapódási pontnál (gránát pattanásához). */
+  normal(p: V3, d: V3): V3 {
+    if (p.y - this.height(p.x, p.z) < 0.25) { const x = this.height(p.x - 0.5, p.z) - this.height(p.x + 0.5, p.z), z = this.height(p.x, p.z - 0.5) - this.height(p.x, p.z + 0.5), l = Math.hypot(x, 1, z); return { x: x / l, y: 1 / l, z: z / l } }
+    let best = 0.4, n: V3 | null = null
+    for (const b of this.boxesNear(p)) {
+      const dx = Math.abs(p.x - b.x) - b.hw, dz = Math.abs(p.z - b.z) - b.hd, dy = Math.max(b.y0 - p.y, p.y - b.y1), m = Math.max(dx, dy, dz)
+      if (Math.abs(m) < best) { best = Math.abs(m); n = m === dy ? v3(0, p.y > (b.y0 + b.y1) / 2 ? 1 : -1, 0) : m === dx ? v3(Math.sign(p.x - b.x), 0, 0) : v3(0, 0, Math.sign(p.z - b.z)) }
+    }
+    const l = Math.hypot(d.x, d.z) || 1
+    return n ?? v3(-d.x / l, 0, -d.z / l) // fatörzs
+  }
   private boxesNear(p: V3) { const h = this.inside(p, 1.5); return h ? h.parts : this.boxes }
   /** Kör alakú test kitolása fákból és dobozokból. */
   push(p: V3, rad: number, height: number) {

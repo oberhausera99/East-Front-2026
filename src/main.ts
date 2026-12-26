@@ -10,7 +10,7 @@ import '@fontsource/saira-condensed/latin-800.css'
 import '@fontsource/saira-condensed/latin-ext-800.css'
 import './style.css'
 import * as THREE from 'three'
-import { C, TEAM, type Team } from './config.ts'
+import { C, TEAM, WEAPONS, type Team } from './config.ts'
 import { World, type Cmd, type Role, type Soldier } from './sim.ts'
 import { View } from './view.ts'
 import { Hud, $ } from './hud.ts'
@@ -52,9 +52,9 @@ for (const id of ['team', 'role', 'diff'] as const) $(id).addEventListener('clic
   const v = b.dataset.v!
   if (id === 'team') pick.team = Number(v) as Team; else if (id === 'role') pick.role = v as Role; else pick.diff = Number(v)
 })
-$('keys').innerHTML = [['', 'Gyalogos'], ['WASD, egér', 'mozgás, nézelődés'], ['Bal / jobb gomb', 'lövés / célzás'], ['Shift', 'futás'], [desktop ? 'Ctrl nyomva' : 'C', 'guggolás, kisebb visszarúgással'], ['X', 'hasalás, a legkisebb visszarúgással'], ['Szóköz', 'ugrás, felállás'], ['E nyomva', 'zászló kitűzése vagy levétele'], ['R', 'tárazás'],
+$('keys').innerHTML = [['', 'Gyalogos'], ['WASD, egér', 'mozgás, nézelődés'], ['1 2 3 4, görgő', 'kés, pisztoly, géppuska, kézigránát'], ['Q', 'előző tárgy'], ['Bal / jobb gomb', 'lövés, szúrás / célzás'], ['Jobb gomb gránáttal', 'tartva kibiztosítja és egyre messzebbre céloz, elengedve eldobja'], ['Shift', 'futás'], [desktop ? 'Ctrl nyomva' : 'C', 'guggolás, kisebb visszarúgással'], ['X', 'hasalás, a legkisebb visszarúgással'], ['Szóköz', 'ugrás, felállás'], ['E nyomva', 'zászló kitűzése vagy levétele'], ['R', 'tárazás'],
   ['', 'Drónkezelő'], ['F', 'drón indítása, kilépés gyalogos módba'], ['W, egér', 'repülés arra, amerre nézel'], [desktop ? 'Szóköz / Ctrl' : 'Szóköz / C', 'emelkedés / süllyedés'], ['Shift', 'turbó, jobban meríti az akkut'], ['Bal gomb', 'robbantás'], [desktop ? 'Ctrl nyomva' : 'C nyomva', 'a talaj közelében óvatos leszállás'], ['E', 'hőkamera ki és be, jobban meríti az akkut'],
-  ['', 'Általános'], ['1 / 2 kétszer', 'szerepváltás menet közben'], ['M / Tab', 'térkép / eredmények'], ['N', 'hang ki és be'], ['Esc', 'szünet'], ...(desktop ? [['F11', 'teljes képernyő']] : [])].map(([a, b]) => (a ? `<b>${a}</b><span>${b}</span>` : `<h3>${b}</h3>`)).join('')
+  ['', 'Általános'], ['T kétszer', 'szerepváltás menet közben'], ['M / Tab', 'térkép / eredmények'], ['N', 'hang ki és be'], ['Esc', 'szünet'], ...(desktop ? [['F11', 'teljes képernyő']] : [])].map(([a, b]) => (a ? `<b>${a}</b><span>${b}</span>` : `<h3>${b}</h3>`)).join('')
 if (matchMedia('(pointer: coarse)').matches) { input.setupTouch($('touch')); document.body.classList.add('touch') }
 
 $('go').addEventListener('click', () => {
@@ -65,7 +65,7 @@ $('go').addEventListener('click', () => {
     const skill: [number, number] = [1, 1]; skill[1 - pick.team] = pick.diff
     world = new World(newSeed(), skill); view = new View(world)
     me = world.join(pick.team, pick.role); world.events.length = 0
-    hud.bind(world, me); input.clear(); input.stance = 0; input.yaw = me.yaw; input.pitch = 0; wasFlying = false
+    hud.bind(world, me); input.clear(); input.stance = 0; input.weapon = 3; input.yaw = me.yaw; input.pitch = 0; wasFlying = false
     resize(); $('load').hidden = true; $('hud').hidden = false; play()
   }, 60)
 })
@@ -90,12 +90,13 @@ input.onKey = c => {
   if (c === 'Escape' || c === 'KeyP') { if (mapOpen) toggleMap(false); else pause() }
   if (c === 'KeyM') toggleMap(!mapOpen)
   if (c === 'KeyN') sound.mute()
-  if (me && (c === 'Digit1' || c === 'Digit2')) {
-    const role: Role = c === 'Digit1' ? 'inf' : 'op'
+  if (me && !me.alive && (c === 'Digit1' || c === 'Digit2')) world.setRole(me, c === 'Digit1' ? 'inf' : 'op')
+  if (me && c === 'KeyT') {
+    const role: Role = (me.alive ? me.role : me.nextRole) === 'inf' ? 'op' : 'inf'
     if (!me.alive) world.setRole(me, role)
-    else if (me.role !== role) { // véletlen megnyomás ellen kétszer kell
+    else { // véletlen megnyomás ellen kétszer kell
       if (performance.now() - asked < 3000 && askedRole === role) { asked = -1e9; world.switchRole(me, role) }
-      else { asked = performance.now(); askedRole = role; hud.say(`${ROLE[role]} leszel? Nyomd meg még egyszer a ${c[5]}-est (most kiesel)`, 3) }
+      else { asked = performance.now(); askedRole = role; hud.say(`${ROLE[role]} leszel? Nyomd meg még egyszer a T-t (most kiesel)`, 3) }
     }
   }
 }
@@ -116,10 +117,11 @@ function frame(now: number) {
       const flying = me.mode === 'drone' && me.alive
       if (flying && !wasFlying) { footLook = { yaw: input.yaw, pitch: input.pitch }; hud.say('', 0) }
       if (!flying && wasFlying) { input.yaw = footLook.yaw; input.pitch = footLook.pitch; input.stance = 1; input.fire = false }
-      wasFlying = flying; input.flying = flying; input.sens = !flying && input.cmd().ads ? 0.55 : 1
+      wasFlying = flying; input.flying = flying; input.sens = !flying && input.cmd().ads && (me.weapon === 2 || me.weapon === 3) ? 0.55 : 1
+      if (me.alive && me.weapon === 4 && !me.mag[4] && !me.cook && input.weapon === 4) input.pick(me.mag[3] + me.res[3] > 0 ? 3 : 2)
       const c = input.cmd()
       cmds.set(me.id, c)
-      if (!me.alive && me.respawn <= 0) { world.spawn(me); input.yaw = me.yaw; input.pitch = 0; input.stance = 0; hud.say(me.role === 'inf' ? (world.front[me.team] > 25 ? `A front előretolódott: ${Math.round(world.front[me.team])} m` : 'Vissza a frontvonalra') : 'Nyomd meg az F gombot a drón indításához', 3) }
+      if (!me.alive && me.respawn <= 0) { world.spawn(me); input.yaw = me.yaw; input.pitch = 0; input.stance = 0; input.weapon = 3; hud.say(me.role === 'inf' ? (world.front[me.team] > 25 ? `A front előretolódott: ${Math.round(world.front[me.team])} m` : 'Vissza a frontvonalra') : 'Nyomd meg az F gombot a drón indításához', 3) }
     }
     if (world.winner !== null && state === 'menu') { view.dispose(); world = new World(newSeed()); view = new View(world); resize() }
     world.step(dt, cmds)
@@ -127,10 +129,10 @@ function frame(now: number) {
     for (const e of world.events) {
       view.event(e, me)
       if (me) { sound.event(e, me, ear, yaw); hud.event(e) }
-      if (e.t === 'shot' && e.who === me) { const k = C.recoil[me.stance] * (input.cmd().ads ? 0.75 : 1); input.pitch += k; input.yaw += (Math.random() - 0.5) * k * 1.5 }
+      if (e.t === 'shot' && e.who === me) { const k = C.recoil[me.stance] * WEAPONS[me.weapon].recoil * (input.cmd().ads ? 0.75 : 1); input.pitch += k; input.yaw += (Math.random() - 0.5) * k * 1.5 }
     }
     world.events.length = 0
-    view.update(dt, me, !!me && !!cmds.get(me.id)?.ads, menuT)
+    view.update(dt, me, !!me && !!cmds.get(me.id)?.ads && (me.weapon === 2 || me.weapon === 3), menuT)
     if (me) {
       sound.update(world, me, ear, yaw); hud.update(dt, view.cam)
       if (mapOpen) hud.bigMap()

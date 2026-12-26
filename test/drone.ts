@@ -27,7 +27,7 @@ const d = launch(); place(me); Object.assign(d.pos, { x: spot.x + 3, z: spot.z, 
 let hits = 0, boom = false, down = false; w.events.length = 0
 for (let i = 0; i < 900 && !boom; i++) {
   const e = { x: me.pos.x, y: me.pos.y + 1.65, z: me.pos.z }
-  cmds.set(me.id, { ...emptyCmd(), fire: !down, ads: true, yaw: yawTo(e, d.pos), pitch: Math.atan2(d.pos.y - e.y, Math.hypot(d.pos.x - e.x, d.pos.z - e.z)) }); me.ammo = 100
+  cmds.set(me.id, { ...emptyCmd(), fire: !down, ads: true, yaw: yawTo(e, d.pos), pitch: Math.atan2(d.pos.y - e.y, Math.hypot(d.pos.x - e.x, d.pos.z - e.z)) }); me.mag[3] = 100
   run(1); for (const q of w.events) { if (q.t === 'hit' && !q.victim) hits++; if (q.t === 'down') { down = true; assert(d.alive && d.falling && !op.drone) } if (q.t === 'boom') boom = q.armed } w.events.length = 0
 }
 console.log({ hits, down, boom, 'a lezuhanó drón sebzése': Math.round(100 - me.hp) })

@@ -30,6 +30,11 @@ export function gunGeo() {
   ])
 }
 
+export const pistolGeo = () => merge([box(0.034, 0.05, 0.21, GUNC, 0, 0.03, -0.06), box(0.03, 0.025, 0.19, 0x2b2e32, 0, -0.005, -0.055), box(0.034, 0.13, 0.055, 0x2c2a28, 0, -0.07, 0.03, -0.2), box(0.008, 0.014, 0.01, 0xd8d0b8, 0, 0.062, -0.155), box(0.024, 0.014, 0.01, 0x15171a, 0, 0.062, 0.035)])
+export const knifeGeo = () => merge([box(0.012, 0.035, 0.2, 0xb9bdc0, 0, 0.005, -0.17), box(0.012, 0.022, 0.05, 0xd5d8da, 0, 0.001, -0.285), box(0.03, 0.055, 0.015, 0x2b2e32, 0, 0, -0.065), box(0.026, 0.036, 0.12, 0x3b3026, 0, 0, 0)])
+export const nadeGeo = () => merge([part(new THREE.IcosahedronGeometry(0.045, 1).scale(1, 1.25, 1), 0x4d5a35), cyl(0.016, 0.02, 0.035, 7, 0x8f8f86, 0, 0.065, 0), box(0.012, 0.075, 0.02, 0x9a9a90, 0.026, 0.045, 0, 0, 0, 0.25)])
+/** Tárgyak geometriája az 1-4. billentyű sorrendjében. */
+export const itemGeos = () => [null, knifeGeo(), pistolGeo(), gunGeo(), nadeGeo()] as (THREE.BufferGeometry | null)[]
 export type Rig = { root: THREE.Group; body: THREE.Group; legL: THREE.Object3D; legR: THREE.Object3D; torso: THREE.Object3D; gun: THREE.Object3D; pad: THREE.Object3D; fall: number }
 const cache = new Map<string, THREE.BufferGeometry>()
 const memo = (k: string, f: () => THREE.BufferGeometry) => { let g = cache.get(k); if (!g) cache.set(k, (g = f())); return g }

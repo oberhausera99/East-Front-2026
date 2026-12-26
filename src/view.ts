@@ -1,8 +1,8 @@
 import * as THREE from 'three'
-import { C, TEAM } from './config.ts'
+import { C, TEAM, WEAPONS } from './config.ts'
 import { clamp, lerp, rng, smooth, type Terrain, type V3 } from './terrain.ts'
 import { angDiff, eyeH, type Drone, type Ev, type Soldier, type World } from './sim.ts'
-import { box, cyl, droneRig, gunGeo, mat, merge, part, soldierRig, treeGeos, type DroneRig, type Rig } from './models.ts'
+import { box, cyl, droneRig, itemGeos, mat, merge, part, soldierRig, treeGeos, type DroneRig, type Rig } from './models.ts'
 
 const FOG = 0xc3beae
 const col = (h: number) => new THREE.Color(h)
@@ -74,6 +74,7 @@ export class View {
   private smokes: V3[] = []; private smokeT = 0
   private tracers: { m: THREE.Mesh; life: number }[] = []; private ti = 0
   private flash = new THREE.PointLight(0xffb060, 0, 60, 1.6)
+  private items = itemGeos(); private held!: THREE.Mesh; private heldArms: THREE.Mesh[] = []; private swing = 0; private nades = new Map<number, THREE.Mesh>()
   private gun = new THREE.Group(); private muzzle: THREE.Mesh; private kick = 0; private bobT = 0
   private eyeY = 1.65; private ads = 0
   private pop: Float32Array
@@ -102,11 +103,13 @@ export class View {
     const tg = new THREE.BoxGeometry(0.035, 0.035, 1).translate(0, 0, 0.5), tm = new THREE.MeshBasicMaterial({ color: 0xffd98a, fog: false })
     for (let i = 0; i < 48; i++) { const m = new THREE.Mesh(tg, tm); m.visible = false; m.frustumCulled = false; s.add(m); this.tracers.push({ m, life: 0 }) }
     // kézben tartott géppuska
-    const g = new THREE.Mesh(gunGeo(), mat), sleeve = w.soldiers[0] ? 0x59633f : 0
+    const g = this.held = new THREE.Mesh(this.items[3]!, mat), sleeve = w.soldiers[0] ? 0x59633f : 0
     const arms = new THREE.Mesh(merge([box(0.1, 0.1, 0.42, sleeve, 0.06, -0.2, 0.36, -0.25, 0.2), box(0.1, 0.1, 0.5, sleeve, -0.17, -0.2, 0.05, -0.3, -0.55), box(0.08, 0.08, 0.12, 0x2c2a24, 0.01, -0.13, 0.14), box(0.09, 0.07, 0.13, 0x2c2a24, -0.03, -0.11, -0.22)]), mat)
     this.muzzle = new THREE.Mesh(new THREE.IcosahedronGeometry(0.09, 0), new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.9 }))
     this.muzzle.position.set(0, 0.02, -0.95); this.muzzle.visible = false
-    this.gun.add(g, arms, this.muzzle); this.cam.add(this.gun); s.add(this.cam)
+    const fist = new THREE.Mesh(merge([box(0.095, 0.095, 0.44, sleeve, 0.03, -0.16, 0.32, -0.32, 0.1), box(0.075, 0.09, 0.1, 0x2c2a24, 0, -0.05, 0.05)]), mat)
+    this.heldArms = [arms, fist]
+    this.gun.add(g, arms, fist, this.muzzle); this.cam.add(this.gun); s.add(this.cam)
   }
 
   private newRig(q: Soldier) { const r = soldierRig(q.team, q.role === 'op'); r.root.userData.role = q.role; this.scene.add(r.root); return r }
@@ -276,7 +279,7 @@ export class View {
     const fx = this.fx, r = () => Math.random() - 0.5
     if (e.t === 'shot') {
       const mine = e.who === me, a = new THREE.Vector3(e.from.x, e.from.y - 0.12, e.from.z), b = new THREE.Vector3(e.to.x, e.to.y, e.to.z)
-      if (mine) { this.kick = 1; a.setFromMatrixPosition(this.muzzle.matrixWorld) } else a.addScaledVector(b.clone().sub(a).normalize(), 0.9)
+      if (mine) { this.kick = e.who.weapon === 2 ? 1.6 : 1; a.setFromMatrixPosition(this.muzzle.matrixWorld) } else a.addScaledVector(b.clone().sub(a).normalize(), 0.9)
       if (a.distanceTo(this.cam.position) < 500) {
         const t = this.tracers[this.ti = (this.ti + 1) % this.tracers.length]
         t.m.position.copy(a); t.m.lookAt(b); t.m.scale.set(1, 1, Math.min(a.distanceTo(b), 60)); t.m.visible = true; t.life = 0.055
@@ -293,7 +296,8 @@ export class View {
       for (let i = 0; i < 44; i++) { const a = Math.random() * 6.28, s = 35 + Math.random() * 35; fx.add(x, y + 0.3, z, Math.cos(a) * s, Math.random() * 14 - 1, Math.sin(a) * s, 0.35, 0.16, 0.05, 0xffdf9a, 1, 5) } // repeszek
       this.flash.position.set(x, y + 1, z); this.flash.intensity = 900
       this.shake = Math.max(this.shake, clamp(1.4 - this.cam.position.distanceTo(new THREE.Vector3(x, y, z)) / 45, 0, 1))
-    } else if (e.t === 'kill' && e.how !== 'switch') for (let i = 0; i < 5; i++) fx.add(e.victim.pos.x, e.victim.pos.y + 1, e.victim.pos.z, r() * 2, r() * 2, r() * 2, 0.5, 0.2, 0.9, 0x5a2a22, 0.6)
+    } else if (e.t === 'slash') { if (e.who === me) this.swing = 1 }
+    else if (e.t === 'kill' && e.how !== 'switch') for (let i = 0; i < 5; i++) fx.add(e.victim.pos.x, e.victim.pos.y + 1, e.victim.pos.z, r() * 2, r() * 2, r() * 2, 0.5, 0.2, 0.9, 0x5a2a22, 0.6)
     else if (e.t === 'spawn') { const i = e.who.id; if (this.rigs[i].root.userData.role !== e.who.role) { this.scene.remove(this.rigs[i].root); this.rigs[i] = this.newRig(e.who) } this.rigs[i].fall = 0; if (e.who === me) this.eyeY = 1.65 }
   }
 
@@ -337,9 +341,19 @@ export class View {
     const foot = !!me && me.alive && me.mode === 'foot'
     this.gun.visible = foot
     if (foot) {
-      const k = this.ads, b = Math.min(1, me.speed / 5) * (1 - k * 0.8), run = me.speed > 4.8 ? 1 : 0, rl = me.reload > 0 ? Math.sin(Math.min(1, (C.reload - me.reload) / 0.4, me.reload / 0.4) * 1.57) : 0
+      const k = this.ads, b = Math.min(1, me.speed / 5) * (1 - k * 0.8), run = me.speed > 4.8 ? 1 : 0, rl = me.reload > 0 ? Math.sin(Math.min(1, (WEAPONS[me.weapon].reload - me.reload) / 0.4, me.reload / 0.4) * 1.57) : 0
       this.gun.position.set(lerp(0.21, 0, k) + Math.cos(this.bobT) * 0.014 * b, lerp(-0.2, -0.185, k) + Math.sin(this.bobT * 2) * 0.012 * b - rl * 0.17, lerp(-0.46, -0.62, k) + this.kick * 0.045)
       this.gun.rotation.set(this.kick * 0.03 + rl * 0.5, run * 0.55, rl * 0.6)
+      const wi = me.weapon, small = wi !== 3, dr = me.draw / WEAPONS[wi].draw, cook = me.cook ? Math.min(1, me.cook * 3) : 0
+      if (this.held.geometry !== this.items[wi]) this.held.geometry = this.items[wi]!
+      this.held.visible = wi !== 4 || me.mag[4] > 0; this.heldArms[0].visible = !small; this.heldArms[1].visible = small
+      this.swing = Math.max(0, this.swing - dt * 4)
+      if (small) { // kis tárgyak: egy kézben, közelebb a középhez
+        this.gun.position.x += lerp(0.02, 0, k) + (wi === 1 ? -Math.sin(this.swing * 3.1) * 0.22 : 0) + cook * 0.06; this.gun.position.y += lerp(0.03, wi === 2 ? 0.123 : 0, k) + cook * 0.13; this.gun.position.z += (wi === 1 ? -Math.sin(this.swing * 3.1) * 0.18 : 0) - cook * 0.12 + (wi === 2 ? this.kick * 0.03 : 0)
+        this.gun.rotation.x += (wi === 2 ? this.kick * 0.1 : 0) + (wi === 1 ? 0.25 : 0) + cook * 0.7; this.gun.rotation.y = run * 0.15 + (wi === 1 ? 0.35 + Math.sin(this.swing * 3.1) * 0.9 : 0)
+      }
+      this.gun.position.y -= dr * 0.28; this.gun.rotation.x -= dr * 0.7
+      this.muzzle.position.z = wi === 2 ? -0.22 : -0.95
       this.muzzle.visible = this.kick > 0.6; this.muzzle.rotation.z = Math.random() * 6; this.muzzle.scale.setScalar(0.6 + Math.random() * 0.8)
     }
     // katonák
@@ -358,6 +372,7 @@ export class View {
       r.legL.rotation.x = sw * (1 - p * 0.6) + bend * 1.25; r.legR.rotation.x = -sw * (1 - p * 0.6) - bend * 0.55; r.legL.scale.y = 1 - bend * 0.42; r.legR.scale.y = 1 - bend * 0.3
       r.torso.rotation.x = -0.05 - run * 0.16 - bend * 0.12
       const flying = s.mode === 'drone'
+      const gm = r.gun as THREE.Mesh; if (gm.geometry !== this.items[s.weapon]) gm.geometry = this.items[s.weapon]!
       r.gun.visible = !flying; r.pad.visible = flying
       r.gun.rotation.x = p * 1.5 + (s.alive ? clamp(s.pitch, -0.8, 0.9) : 0); r.gun.position.y = 0.32 + p * 0.45
     })
@@ -374,6 +389,15 @@ export class View {
       r.tilt.rotation.set(clamp(-f * 0.022, -0.8, 0.8), 0, clamp(-q * 0.03, -0.7, 0.7))
     }
     for (const [id, r] of this.drones) if (!live.has(id)) { this.scene.remove(r.root); this.drones.delete(id) }
+    // kézigránátok
+    const flyingNades = new Set<number>()
+    for (const g of w.grenades) {
+      flyingNades.add(g.id); let m = this.nades.get(g.id)
+      if (!m) { m = new THREE.Mesh(this.items[4]!, mat); m.castShadow = true; m.scale.setScalar(1.5); this.scene.add(m); this.nades.set(g.id, m) }
+      m.position.set(g.pos.x, g.pos.y, g.pos.z); const sp = Math.hypot(g.vel.x, g.vel.y, g.vel.z); m.rotation.x += sp * dt * 1.2; m.rotation.z += sp * dt * 0.8
+      if (Math.random() < dt * 25) this.fx.add(g.pos.x, g.pos.y, g.pos.z, 0, 0.3, 0, 0.5, 0.08, 0.35, 0xb8b0a0, 0.4)
+    }
+    for (const [id, m] of this.nades) if (!flyingNades.has(id)) { this.scene.remove(m); this.nades.delete(id) }
     // zászlók
     w.flags.forEach((f, i) => {
       const v = this.flags[i], k = f.up ? 1 - f.progress : f.progress

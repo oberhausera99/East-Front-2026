@@ -6,7 +6,7 @@ const { _electron } = require('playwright'), path = require('path'), out = proce
   const p = await app.firstWindow(), errs = []; p.on('pageerror', e => errs.push(e.message))
   await p.waitForSelector('#go'); await p.waitForTimeout(1500); await p.screenshot({ path: path.join(out, 'e-menu.png') })
   await p.click('#go'); await p.waitForFunction(() => window.halalzona.me, null, { timeout: 40000 }); await p.waitForTimeout(1500)
-  const kick = async () => { await p.evaluate(() => { halalzona.input.pitch = 0; halalzona.me.ammo = 100 }); await p.mouse.down(); await p.waitForFunction(() => halalzona.me.ammo <= 90, null, { timeout: 20000 }); const r = await p.evaluate(() => halalzona.input.pitch / (100 - halalzona.me.ammo)); await p.mouse.up(); await p.waitForTimeout(300); return +r.toFixed(4) }
+  const kick = async () => { await p.evaluate(() => { halalzona.input.pitch = 0; halalzona.me.mag[3] = 100 }); await p.mouse.down(); await p.waitForFunction(() => halalzona.me.mag[3] <= 90, null, { timeout: 20000 }); const r = await p.evaluate(() => halalzona.input.pitch / (100 - halalzona.me.mag[3])); await p.mouse.up(); await p.waitForTimeout(300); return +r.toFixed(4) }
   const stand = await kick()
   await p.keyboard.down('Control'); await p.waitForTimeout(500); const held = await p.evaluate(() => halalzona.me.stance), crouch = await kick()
   await p.keyboard.press('w'); await p.keyboard.press('r'); await p.waitForTimeout(400) // Ctrl+W és Ctrl+R nem zárhat be semmit

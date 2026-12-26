@@ -1,3 +1,4 @@
+import type { Slot } from './config.ts'
 import { emptyCmd, type Cmd } from './sim.ts'
 import { clamp } from './terrain.ts'
 
@@ -5,6 +6,7 @@ import { clamp } from './terrain.ts'
 export class Input {
   keys = new Set<string>(); yaw = 0; pitch = 0
   fire = false; ads = false; stance: 0 | 1 | 2 = 0
+  weapon: Slot = 3; private prev: Slot = 2
   locked = false; free = false; touch = false; active = false
   ctrl = false; sens = 1; flying = false
   onKey: (code: string) => void = () => {}
@@ -25,6 +27,7 @@ export class Input {
     addEventListener('mousemove', e => { if (this.active && (this.locked || this.free)) this.turn(e.movementX, e.movementY, 0.0021) })
     addEventListener('mousedown', e => { if (!this.active || !(this.locked || this.free)) return; if (this.free) void this.grab(); if (e.button === 0) this.fire = true; if (e.button === 2) this.ads = true })
     addEventListener('mouseup', e => { if (e.button === 0) this.fire = false; if (e.button === 2) this.ads = false })
+    addEventListener('wheel', e => { if (this.active && !this.flying && (this.locked || this.free) && Math.abs(e.deltaY) > 2) this.pick((((this.weapon - 1 + (e.deltaY > 0 ? 1 : 3)) % 4) + 1) as Slot) })
     addEventListener('contextmenu', e => e.preventDefault())
     document.addEventListener('pointerlockchange', () => {
       const was = this.locked; this.locked = document.pointerLockElement === this.el
@@ -35,8 +38,12 @@ export class Input {
   private turn(dx: number, dy: number, k: number) {
     this.yaw -= dx * k * this.sens; this.pitch = clamp(this.pitch - dy * k * this.sens, -1.5, 1.5)
   }
+  pick(w: Slot) { if (w !== this.weapon) { this.prev = this.weapon; this.weapon = w } }
   private press(c: string) {
     if (this.flying) return
+    if (/^Digit[1-4]$/.test(c)) this.pick(Number(c[5]) as Slot)
+    if (c === 'Next') this.pick(((this.weapon % 4) + 1) as Slot)
+    if (c === 'KeyQ') this.pick(this.prev)
     if (this.ctrl && c.startsWith('Control')) this.stance = 0 // felengedve feláll
     if (c === 'KeyC') this.stance = this.stance === 1 ? 0 : 1
     if (c === 'KeyX') this.stance = this.stance === 2 ? 0 : 2
@@ -53,7 +60,7 @@ export class Input {
     c.mz = clamp((k('KeyW', 'ArrowUp') ? 1 : 0) - (k('KeyS', 'ArrowDown') ? 1 : 0) - s.y, -1, 1); c.mx = clamp((k('KeyD') ? 1 : 0) - (k('KeyA') ? 1 : 0) + s.x, -1, 1)
     c.up = (k('Space') ? 1 : 0) - (k('KeyC') || low ? 1 : 0)
     c.sprint = k('ShiftLeft', 'ShiftRight') || (s.id >= 0 && s.y < -0.92); c.jump = k('Space') && !this.stance; c.use = k('KeyE'); c.reload = k('KeyR'); c.drone = k('KeyF')
-    c.fire = this.fire || k('Fire'); c.ads = this.ads || k('Ads'); c.stance = low ? 1 : this.stance; c.yaw = this.yaw; c.pitch = this.pitch
+    c.fire = this.fire || k('Fire'); c.ads = this.ads || k('Ads'); c.stance = low ? 1 : this.stance; c.weapon = this.weapon; c.yaw = this.yaw; c.pitch = this.pitch
     return c
   }
 
@@ -67,7 +74,7 @@ export class Input {
       const up = () => { if (!toggle) { this.held.delete(code); b.classList.remove('on') } }
       b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); root.append(b)
     }
-    btn('Tűz', 'Fire', 24, 40, true); btn('Célzás', 'Ads', 122, 26, false, true); btn('Guggol / le', 'KeyC', 122, 98); btn('Hasal', 'KeyX', 24, 136); btn('Ugrik / fel', 'Space', 96, 172)
+    btn('Tűz', 'Fire', 24, 40, true); btn('Célzás / dobás', 'Ads', 122, 26); btn('Tárgy', 'Next', 170, 230); btn('Guggol / le', 'KeyC', 122, 98); btn('Hasal', 'KeyX', 24, 136); btn('Ugrik / fel', 'Space', 96, 172)
     btn('Zászló / hőkép', 'KeyE', 24, 210); btn('Drón', 'KeyF', 170, 160); btn('Tár', 'KeyR', 194, 60); btn('Térkép', 'KeyM', 96, 246); btn('Szünet', 'KeyP', 24, 284)
     root.addEventListener('pointerdown', e => {
       if (e.clientX < innerWidth * 0.42 && this.stick.id < 0) { this.stick.id = e.pointerId; move(e) } else if (this.look.id < 0) this.look = { id: e.pointerId, x: e.clientX, y: e.clientY }

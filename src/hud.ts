@@ -1,11 +1,11 @@
 import * as THREE from 'three'
-import { C, DAY, TEAM, side, type Team } from './config.ts'
+import { C, DAY, NADE, TEAM, WEAPONS, side, type Team } from './config.ts'
 import { clamp, dist, dist2, lerp, smooth, type V3 } from './terrain.ts'
-import { dirOf, eye, eyeH, hitBody, type Ev, type Soldier, type World } from './sim.ts'
+import { nadeStep, throwVel, type How, dirOf, eye, eyeH, hitBody, type Ev, type Soldier, type World } from './sim.ts'
 
 export const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
-const AX = 'aáeéioóuúöőüű'
-const the = (n: string) => (AX.includes(n[0].toLowerCase()) ? 'Az ' : 'A ') + n
+const TOOL: Record<How, string> = { knife: 'kés', pistol: 'pisztoly', mg: 'géppuska', grenade: 'kézigránát', drone: 'drón', switch: '' }
+const BY: Record<How, string> = { knife: 'megkéselt', pistol: 'pisztollyal lőtt le', mg: 'géppuskával lőtt le', grenade: 'kézigránáttal ölt meg', drone: 'drónnal ölt meg', switch: '' }
 
 export class Hud {
   w!: World; me!: Soldier
@@ -16,6 +16,7 @@ export class Hud {
   private killer = ''; private phase = 0; private shots = new Map<number, { pos: V3; t: number }>()
   onMotion: () => void = () => {}; private motionT = 0
   constructor() {
+    $('slots').innerHTML = WEAPONS.slice(1).map((q, i) => `<span><b>${i + 1}</b>${q.name}</span>`).join('')
     this.noise.width = this.noise.height = 128
     const g = this.noise.getContext('2d')!, im = g.createImageData(128, 128)
     for (let i = 0; i < 16384; i++) { const v = Math.random() * 255; im.data.set([v, v, v, 255], i * 4) }
@@ -29,10 +30,17 @@ export class Hud {
     this.say(me.role === 'inf' ? 'Juss át a halálzónán, és tűzd ki a zászlókat!' : 'Nyomd meg az F gombot a drón indításához', 6)
   }
   say(t: string, s = 3) { this.msg = t; this.msgT = s }
+  /** Ki, mivel, kit: a nevek csapatszínnel. */
+  private killLine(k: Soldier, v: Soldier, how: How, head: boolean) {
+    const d = this.line(''), add = (t: string, css: string, cl = '') => { const s = document.createElement('span'); s.textContent = t; s.style.color = css; s.className = cl; d.append(s) }
+    if (k !== v) add(k.name, TEAM[k.team].css)
+    add((k === v ? 'saját ' : '') + TOOL[how] + (head ? ', fejlövés' : ''), '', 'tool'); add(v.name, TEAM[v.team].css)
+    if (k === this.me || v === this.me) d.className = 'mine'
+  }
   private line(t: string, css = '') {
     const d = document.createElement('div'); d.textContent = t; d.style.color = css; const l = $('log'); l.append(d)
-    while (l.children.length > 5) l.firstChild!.remove()
-    setTimeout(() => d.remove(), 7000)
+    while (l.children.length > 6) l.firstChild!.remove()
+    setTimeout(() => d.remove(), 7000); return d
   }
   event(e: Ev) {
     const me = this.me
@@ -41,10 +49,10 @@ export class Hud {
     else if (e.t === 'hit' && e.by === me) { this.hitT = 0.18; this.hitKill = false }
     else if (e.t === 'hurt' && e.victim === me) this.hurt.push({ from: { ...e.from }, t: 1.4 })
     else if (e.t === 'kill') {
-      const how = { gun: 'lelőtte', head: 'fejbe lőtte', drone: 'drónnal eltalálta', switch: '' }[e.how], k = e.killer
-      if (k) this.line(k === me ? `Találat: ${e.victim.name} kiesett` : e.victim === me ? `${the(k.name)} ${how} a katonádat` : `${k.name} › ${e.victim.name}`, TEAM[k.team].css)
-      if (k === me) { this.hitT = 0.4; this.hitKill = true; if (e.how === 'drone') this.say('Telitalálat', 2) }
-      if (e.victim === me) this.killer = k ? (e.how === 'drone' ? `${k.name} drónja talált el` : `${k.name} lőtt le`) : e.how === 'switch' ? 'Szerepváltás' : ''
+      const k = e.killer
+      if (k) this.killLine(k, e.victim, e.how, e.head)
+      if (k === me && e.victim !== me) { this.hitT = 0.4; this.hitKill = true; if (e.how === 'drone') this.say('Telitalálat', 2) }
+      if (e.victim === me) this.killer = k ? (k === me ? 'Felrobbantottad magad' : `${k.name} ${BY[e.how]}${e.head ? ' (fejlövés)' : ''}`) : e.how === 'switch' ? 'Szerepváltás' : ''
     } else if (e.t === 'down') { this.line(e.by === me ? 'Lelőttél egy drónt' : `${e.by.name} lelőtt egy drónt`, TEAM[e.by.team].css); if (e.by === me) this.say('Drón lelőve, vigyázz, ahol becsapódik!', 2); if (e.drone.owner === me) this.say('Lelőtték a drónodat', 2.5) }
     else if (e.t === 'lost' && e.drone.owner === me) this.say(e.why === 'battery' ? 'Lemerült a drón' : 'Megszakadt a jel', 2.5)
     else if (e.t === 'boom' && me.mode === 'foot' && me.role === 'op' && me.alive) { /* a drónvesztést az üzenet a cd-ből mutatja */ }
@@ -171,8 +179,11 @@ export class Hud {
       for (const q of w.soldiers) if (q !== me && q.alive) { const h = hitBody(o, v3d, q, 0.12); if (h && h.t < near) { near = h.t; aimed = q } }
       const foe = aimed && aimed.team !== me.team, aimCss = aimed ? TEAM[aimed.team].css : 'rgba(255,250,235,.9)'
       if (aimed) { font(18); out(foe ? 'Ellenség' : `Társ: ${aimed.name}`, W / 2, H / 2 + 52, aimCss) }
+      const gunUp = me.weapon === 2 || me.weapon === 3
+      if (me.cook) this.arc(proj, W, H)
       const r = 5 + (1 + me.bloom) * [7, 5, 3][me.stance] + me.speed * 2.5
       if (cam.fov <= 60) { g.fillStyle = '#ff5f3c'; g.beginPath(); g.arc(W / 2, H / 2, 2.6, 0, 7); g.fill(); g.strokeStyle = 'rgba(255,250,235,.55)'; g.lineWidth = 1.5; g.beginPath(); g.strokeStyle = aimCss; g.arc(W / 2, H / 2, 20, 0, 7); g.stroke() }
+      else if (!gunUp) { g.fillStyle = aimCss; g.beginPath(); g.arc(W / 2, H / 2, 2.5, 0, 7); g.fill() }
       else { g.strokeStyle = aimCss; g.lineWidth = 2; g.beginPath(); for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { g.moveTo(W / 2 + a * r, H / 2 + b * r); g.lineTo(W / 2 + a * (r + 7), H / 2 + b * (r + 7)) } g.stroke() }
     }
     if (this.hitT > 0) { g.strokeStyle = this.hitKill ? '#ff5f3c' : '#fff'; g.lineWidth = 2.5; g.beginPath(); for (const [a, b] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) { g.moveTo(W / 2 + a * 7, H / 2 + b * 7); g.lineTo(W / 2 + a * 15, H / 2 + b * 15) } g.stroke() }
@@ -194,7 +205,9 @@ export class Hud {
     $('bSt').style.width = (me.stamina / C.stamina) * 100 + '%'; $('bSt').style.opacity = me.winded ? '.4' : '1'
     const vis = clamp(w.visibility(me) / 1.6, 0.03, 1); $('bVis').style.width = vis * 100 + '%'; $('bVis').style.background = vis > 0.55 ? '#ff5f3c' : vis > 0.25 ? '#e8c25a' : '#9cc07a'
     $('stat').hidden = !me.alive || fly; $('ammo').hidden = !me.alive || fly; $('osd').hidden = !fly || !d
-    $('aN').textContent = String(me.ammo); $('aT').textContent = me.reload > 0 ? 'Tárazás…' : me.role === 'op' ? (me.droneCd > 0 ? `Új drón: ${Math.ceil(me.droneCd)} mp` : 'Drón kész [F]') : ''
+    const wp = me.weapon; $('aN').textContent = wp === 1 ? '' : String(me.mag[wp]); $('aR').textContent = wp === 2 || wp === 3 ? `/ ${me.res[wp]}` : ''
+    ;[...$('slots').children].forEach((e, i) => { const n = i + 1; e.classList.toggle('on', n === wp); e.classList.toggle('out', n > 1 && me.mag[n] + me.res[n] <= 0) })
+    $('aT').textContent = me.reload > 0 ? 'Tárazás…' : wp === 4 && !me.cook ? 'Tartsd nyomva a jobb gombot' : wp > 1 && me.mag[wp] + me.res[wp] <= 0 ? 'Nincs lőszer' : me.role === 'op' ? (me.droneCd > 0 ? `Új drón: ${Math.ceil(me.droneCd)} mp` : 'Drón kész [F]') : ''
     if (d) {
       const T = w.terrain
       $('oBat').textContent = `Akku ${Math.ceil((d.battery / C.battery) * 100)}%`; $('oBat').style.color = d.battery < 20 ? '#ff7a5c' : ''
@@ -210,7 +223,10 @@ export class Hud {
       const steps = me.role === 'op' && w.soldiers.some(q => q.team !== me.team && q.alive && q.speed > 0.4 && dist2(q.pos, me.pos) < (q.speed > 4.5 ? 28 : q.speed > 2.5 ? 19 : 8))
       const moving = !!d?.landed && w.time - d.motion < 1.2
       if (moving && (this.motionT -= dt) <= 0) { this.motionT = 0.6; this.onMotion() }
-      if (steps) { a = 'Lépéseket hallasz a közelben!'; c = '#ff7a5c' }
+      const nade = w.grenades.some(q => (q.owner.team !== me.team || q.owner === me) && dist(q.pos, me.pos) < NADE.radius)
+      if (me.cook > NADE.fuse - 1.8) { a = 'Dobd el!'; c = '#ff7a5c' }
+      else if (nade && !fly) { a = 'Gránát a közelben!'; c = '#ff7a5c' }
+      else if (steps) { a = 'Lépéseket hallasz a közelben!'; c = '#ff7a5c' }
       else if (moving) { a = 'Mozgás a drón közelében!'; c = '#ff7a5c' }
       else if (this.msgT > 0) a = this.msg
       else if (d?.landed) a = 'Lesben a földön'
@@ -230,6 +246,17 @@ export class Hud {
     }
     if ((this.miniT -= dt) <= 0) { this.miniT = 0.07; const m = $<HTMLCanvasElement>('mini'), p = (d ?? me).pos, s = side(me.team); this.drawMap(m.getContext('2d')!, 360, 360, p.x * s, p.z * s, 360 / 260, 2); this.drawShots(m.getContext('2d')!, 360, p.x * s, p.z * s, 360 / 260) }
   }
+  /** A dobás várható íve és a gyújtó állása. */
+  private arc(proj: (p: V3, up?: number) => { x: number; y: number } | null, W: number, H: number) {
+    const { me, w, g } = this, p = eye(me), v = throwVel(me, me.cook), left = NADE.fuse - me.cook
+    p.y -= 0.05; g.fillStyle = '#ffe9a8'
+    let end: V3 = p
+    for (let i = 1; i <= 110 && i / 30 < left; i++) { const b = nadeStep(w.terrain, p, v, 1 / 30); end = p; if (i % 3 === 0) { const q = proj(p); if (q) { g.globalAlpha = 0.9 - i / 160; g.beginPath(); g.arc(q.x, q.y, 3, 0, 7); g.fill() } } if (b) break }
+    g.globalAlpha = 1
+    const q = proj(end); if (q) { g.strokeStyle = '#ff5f3c'; g.lineWidth = 3; g.beginPath(); g.ellipse(q.x, q.y, 15, 7, 0, 0, 7); g.stroke() }
+    g.lineWidth = 6; g.strokeStyle = 'rgba(20,22,15,.6)'; g.beginPath(); g.arc(W / 2, H / 2, 34, 0, 7); g.stroke()
+    g.strokeStyle = left < 1.8 ? '#ff5f3c' : '#ffe9a8'; g.beginPath(); g.arc(W / 2, H / 2, 34, -Math.PI / 2, -Math.PI / 2 + (left / NADE.fuse) * Math.PI * 2); g.stroke()
+  }
   private static(W: number, H: number, a: number) {
     const g = this.g; g.save(); g.globalAlpha = clamp(a, 0, 0.95); g.imageSmoothingEnabled = false
     const S = 384, ox = -Math.random() * S, oy = -Math.random() * S
@@ -240,6 +267,6 @@ export class Hud {
   table() {
     const rows = [...this.w.soldiers].sort((a, b) => b.kills + b.flags * 3 - a.kills - a.flags * 3)
     return ([this.me.team, 1 - this.me.team] as Team[]).map(t => `<table><thead><tr><th style="color:${TEAM[t].css};font-weight:700">${TEAM[t].name}</th><th>Kiiktatás</th><th>Drón</th><th>Zászló</th><th>Halál</th></tr></thead><tbody>` +
-      rows.filter(s => s.team === t).map(s => `<tr class="${s === this.me ? 'me' : ''}"><td>${s.name}${s.role === 'op' ? ' (drónos)' : ''}</td><td>${s.kills}</td><td>${s.droneKills}</td><td>${s.flags}</td><td>${s.deaths}</td></tr>`).join('') + '</tbody></table>').join('<br>')
+      rows.filter(s => s.team === t).map(s => `<tr class="${s === this.me ? 'me' : ''}"><td>${s.name}${s.role === 'op' ? ' (drónos)' : ''}</td><td>${s.kills}</td><td>${s.droneKills}</td><td>${s.flags}</td><td>${s.deaths}</td></tr>`).join('') + '</tbody></table>').join('')
   }
 }

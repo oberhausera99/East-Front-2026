@@ -1,4 +1,4 @@
-import { C, DAY, DAY_LEN, THERMAL, side, type Team } from './config.ts'
+import { C, DAY, DAY_LEN, NADE, THERMAL, WEAPONS, side, type Slot, type Team } from './config.ts'
 import { Terrain, clamp, dist, dist2, lerp, rng, smooth, v3, type V3 } from './terrain.ts'
 import { Brain } from './bots.ts'
 
@@ -6,21 +6,23 @@ import { Brain } from './bots.ts'
 export type Cmd = {
   mx: number; mz: number; up: number; yaw: number; pitch: number
   fire: boolean; ads: boolean; sprint: boolean; jump: boolean; use: boolean; reload: boolean
-  stance: 0 | 1 | 2; drone: boolean
+  stance: 0 | 1 | 2; drone: boolean; weapon: Slot
 }
 /** Hol tartunk a napban: i -> j napszak között k (0..1) arányban. */
 export function dayAt(time: number) {
   const p = Math.max(0, time) / DAY_LEN, i = Math.floor(p) % DAY.length, j = (i + 1) % DAY.length, k = smooth(0.65, 1, p % 1)
   return { i, j, k, eyes: lerp(DAY[i].eyes, DAY[j].eyes, k), heat: lerp(DAY[i].heat, DAY[j].heat, k) }
 }
-export const emptyCmd = (): Cmd => ({ mx: 0, mz: 0, up: 0, yaw: 0, pitch: 0, fire: false, ads: false, sprint: false, jump: false, use: false, reload: false, stance: 0, drone: false })
+export const emptyCmd = (): Cmd => ({ mx: 0, mz: 0, up: 0, yaw: 0, pitch: 0, fire: false, ads: false, sprint: false, jump: false, use: false, reload: false, stance: 0, drone: false, weapon: 3 })
 
 export type Role = 'inf' | 'op'
 export type Soldier = {
   id: number; team: Team; role: Role; nextRole: Role; name: string; human: boolean
   pos: V3; vy: number; ground: boolean; yaw: number; pitch: number; stance: 0 | 1 | 2; speed: number
   hp: number; alive: boolean; respawn: number; shield: number; hurtAt: number
-  ammo: number; reload: number; fireCd: number; firedAt: number; stamina: number; winded: boolean; bloom: number
+  /** Kézben lévő tárgy, és tárgyanként a tárban, illetve tartalékban lévő lőszer. */
+  weapon: Slot; mag: number[]; res: number[]; draw: number; cook: number; adsKey: boolean; fireKey: boolean; supply: number
+  reload: number; fireCd: number; firedAt: number; stamina: number; winded: boolean; bloom: number
   mode: 'foot' | 'drone'; goggles: number; drone: Drone | null; droneCd: number; droneKey: boolean; useKey: boolean
   use: number; useFlag: number; kills: number; deaths: number; flags: number; droneKills: number
   exposure: number; aw: Float32Array; seen: Float32Array; brain: Brain; step: number
@@ -30,10 +32,15 @@ export type Drone = {
   hp: number; battery: number; signal: number; alive: boolean; aw: Float32Array; seen: Float32Array; tick: number; leafy: boolean; falling: boolean; thermal: boolean; landed: boolean; landedAt: number; motion: number
 }
 export type Flag = { idx: number; home: Team; pos: V3; up: boolean; progress: number; by: number }
+export type How = 'knife' | 'pistol' | 'mg' | 'grenade' | 'drone' | 'switch'
+export type Grenade = { id: number; owner: Soldier; pos: V3; vel: V3; fuse: number }
 export type Ev =
   | { t: 'shot'; who: Soldier; from: V3; to: V3; hit: boolean }
   | { t: 'boom'; pos: V3; armed: boolean }
-  | { t: 'kill'; killer: Soldier | null; victim: Soldier; how: 'gun' | 'head' | 'drone' | 'switch' }
+  | { t: 'kill'; killer: Soldier | null; victim: Soldier; how: How; head: boolean }
+  | { t: 'slash'; who: Soldier }
+  | { t: 'throw'; who: Soldier }
+  | { t: 'bounce'; pos: V3 }
   | { t: 'land'; drone: Drone }
   | { t: 'down'; by: Soldier; drone: Drone }
   | { t: 'lost'; drone: Drone; why: 'battery' | 'signal' }
@@ -45,7 +52,8 @@ export type Ev =
   | { t: 'launch'; who: Soldier }
   | { t: 'end' }
 
-const NAMES = ['Róka', 'Holló', 'Borz', 'Hiúz', 'Vidra', 'Farkas', 'Kánya', 'Sün', 'Bagoly', 'Szarvas', 'Medve', 'Nyest', 'Gém', 'Ölyv', 'Vércse', 'Hód', 'Kígyó', 'Darázs', 'Bölény', 'Menyét']
+const NAMES = ['Róka', 'Holló', 'Borz', 'Hiúz', 'Vidra', 'Farkas', 'Kánya', 'Sün', 'Bagoly', 'Szarvas', 'Medve', 'Nyest', 'Gém', 'Ölyv', 'Vércse', 'Hód', 'Kígyó', 'Darázs', 'Bölény', 'Menyét',
+  'Görény', 'Sakál', 'Varjú', 'Harcsa', 'Csuka', 'Bika', 'Kobra', 'Szarka', 'Ürge', 'Zerge', 'Karvaly', 'Mókus']
 export const dirOf = (yaw: number, pitch: number): V3 => ({ x: -Math.sin(yaw) * Math.cos(pitch), y: Math.sin(pitch), z: -Math.cos(yaw) * Math.cos(pitch) })
 export const yawTo = (a: V3, b: V3) => Math.atan2(a.x - b.x, a.z - b.z)
 export const angDiff = (a: number, b: number) => { let d = (a - b) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d }
@@ -59,6 +67,7 @@ export class World {
   day = dayAt(0)
   soldiers: Soldier[] = []
   drones: Drone[] = []
+  grenades: Grenade[] = []
   flags: Flag[] = []
   events: Ev[] = []
   /** Csapatonként: milyen mélyen az ellenséges oldalon élednek újra a gyalogosok (m). */
@@ -87,7 +96,7 @@ export class World {
       const team = (id % 2) as Team, role: Role = id >> 1 < C.operators ? 'op' : 'inf'
       const s = {
         id, team, role, nextRole: role, name: NAMES[id % NAMES.length], human: false, pos: v3(), vy: 0, ground: true, yaw: 0, pitch: 0, stance: 0, speed: 0,
-        hp: 0, alive: false, respawn: 0, shield: 0, hurtAt: -99, ammo: C.mag, reload: 0, fireCd: 0, firedAt: -99, stamina: C.stamina, winded: false, bloom: 0,
+        hp: 0, alive: false, respawn: 0, shield: 0, hurtAt: -99, weapon: 3, mag: [], res: [], draw: 0, cook: 0, adsKey: false, fireKey: false, supply: 0, reload: 0, fireCd: 0, firedAt: -99, stamina: C.stamina, winded: false, bloom: 0,
         mode: 'foot', goggles: 0, drone: null, droneCd: 0, droneKey: false, useKey: false, use: 0, useFlag: -1, kills: 0, deaths: 0, flags: 0, droneKills: 0, exposure: 0,
         aw: new Float32Array(n), seen: new Float32Array(n).fill(-99), step: 0,
       } as unknown as Soldier
@@ -119,7 +128,7 @@ export class World {
     s.alive = false; s.hp = 0
     if (s.drone) this.plummet(s.drone)
     s.mode = 'foot'; s.useFlag = -1; s.use = 0; s.respawn = C.switchTime
-    this.events.push({ t: 'kill', killer: null, victim: s, how: 'switch' })
+    this.events.push({ t: 'kill', killer: null, victim: s, how: 'switch', head: false })
   }
   /** A front a gyalogosok átlagos előrejutását követi, lassan. */
   private moveFront(dt: number) {
@@ -158,7 +167,7 @@ export class World {
     }
     s.pos.y = T.height(s.pos.x, s.pos.z)
     s.yaw = sd < 0 ? Math.PI : 0; s.pitch = 0; s.vy = 0; s.stance = 0; s.speed = 0
-    s.hp = C.hp; s.alive = true; s.shield = C.spawnShield; s.ammo = C.mag; s.reload = 0; s.stamina = C.stamina; s.winded = false
+    s.hp = C.hp; s.alive = true; s.shield = C.spawnShield; s.mag = WEAPONS.map(q => q.mag); s.res = WEAPONS.map(q => q.reserve); s.weapon = 3; s.draw = 0; s.cook = 0; s.reload = 0; s.stamina = C.stamina; s.winded = false
     s.mode = 'foot'; s.goggles = 0; s.droneCd = Math.min(s.droneCd, 4); s.use = 0; s.useFlag = -1; s.exposure = 0; s.firedAt = -99
     for (const q of this.soldiers) { q.aw[s.id] = 0; q.seen[s.id] = -99 }
     for (const d of this.drones) { d.aw[s.id] = 0; d.seen[s.id] = -99 }
@@ -233,6 +242,8 @@ export class World {
       if (d.landed) this.sense(d)
     }
     this.drones = this.drones.filter(d => d.alive)
+    for (const g of this.grenades) this.flyNade(g, dt)
+    this.grenades = this.grenades.filter(g => g.fuse > 0)
     for (const f of this.flags) if (f.by >= 0) {
       const s = this.soldiers[f.by]
       if (!s.alive || s.useFlag !== this.flags.indexOf(f)) { f.by = -1; f.progress = 0 }
@@ -257,13 +268,18 @@ export class World {
     s.droneKey = c.drone
     if (s.role === 'op' && press) {
       if (s.mode === 'drone') this.leaveDrone(s)
-      else if (s.droneCd <= 0 && s.ground) { s.mode = 'drone'; s.goggles = C.goggles; s.speed = 0; s.useFlag = -1; s.use = 0; s.reload = 0; s.stance = 1 }
+      else if (s.droneCd <= 0 && s.ground && !s.cook) { s.mode = 'drone'; s.goggles = C.goggles; s.speed = 0; s.useFlag = -1; s.use = 0; s.reload = 0; s.stance = 1 }
     }
     if (s.mode === 'drone') { s.speed = 0; this.pilot(s, c, dt); return }
     s.yaw = c.yaw; s.pitch = clamp(c.pitch, -1.5, 1.5)
     this.walk(s, c, dt)
-    this.gun(s, c)
-    if (s.reload > 0 && (s.reload -= dt) <= 0) { s.reload = 0; s.ammo = C.mag }
+    s.draw = Math.max(0, s.draw - dt)
+    if (c.weapon !== s.weapon && !s.cook && c.weapon >= 1 && WEAPONS[c.weapon]) { s.weapon = c.weapon; s.draw = WEAPONS[c.weapon].draw; s.reload = 0; s.bloom = 0 }
+    if (s.weapon === 4) this.nade(s, c, dt); else if (s.weapon === 1) this.knife(s, c); else this.gun(s, c)
+    s.adsKey = c.ads; s.fireKey = c.fire
+    if (s.reload > 0 && (s.reload -= dt) <= 0) { const i = s.weapon, n = Math.min(WEAPONS[i].mag - s.mag[i], s.res[i]); s.reload = 0; s.mag[i] += n; s.res[i] -= n }
+    // lőszer-utánpótlás a saját kezelőállásoknál
+    if (this.terrain.posts.some(q => q.team === s.team && dist2(q, s.pos) < 7)) { if ((s.supply += dt) > 4) { s.supply = 0; s.res = WEAPONS.map(q => q.reserve); s.mag[4] = Math.min(3, s.mag[4] + 1) } } else s.supply = 0
     this.useFlag(s, c, dt)
   }
 
@@ -271,11 +287,12 @@ export class World {
     const T = this.terrain, p = s.pos
     s.stance = c.stance
     const len = Math.hypot(c.mx, c.mz), k = len > 1 ? 1 / len : 1
-    const run = c.sprint && c.mz > 0.3 && s.stance === 0 && !s.winded && s.useFlag < 0 && !c.ads && s.reload <= 0
+    const run = c.sprint && c.mz > 0.3 && s.stance === 0 && !s.winded && s.useFlag < 0 && (!c.ads || s.weapon === 1) && s.reload <= 0
     s.stamina = clamp(s.stamina + (run && len > 0.1 ? -dt : dt * 0.8), 0, C.stamina)
     if (s.stamina <= 0) s.winded = true; else if (s.stamina > 3) s.winded = false
     let v = s.stance === 2 ? C.prone : s.stance === 1 ? C.crouch : run ? C.sprint : C.walk
-    if (c.ads) v *= 0.6
+    if (c.ads && (s.weapon === 2 || s.weapon === 3)) v *= 0.6
+    v *= WEAPONS[s.weapon].speed
     v *= lerp(1, C.marshSpeed, T.sample(T.marsh, p.x, p.z)) * lerp(1, C.forestSpeed, T.sample(T.forest, p.x, p.z))
     const fx = -Math.sin(s.yaw), fz = -Math.cos(s.yaw)
     const dx = (fx * c.mz - fz * c.mx) * k, dz = (fz * c.mz + fx * c.mx) * k
@@ -295,15 +312,16 @@ export class World {
   }
 
   private gun(s: Soldier, c: Cmd) {
-    if (s.reload <= 0 && s.ammo < C.mag && (c.reload || s.ammo <= 0)) s.reload = C.reload
-    if (!c.fire || s.reload > 0 || s.fireCd > 0 || s.useFlag >= 0) return
-    s.fireCd = Math.max(s.fireCd, -0.03) + 1 / C.fireRate
-    s.ammo--; s.firedAt = this.time; s.shield = 0
-    const spread = (C.spread[s.stance] * (c.ads ? 0.35 : 1) + Math.min(s.speed, 6) * 0.006) * (1 + s.bloom * [1.1, 0.65, 0.4][s.stance])
+    const W = WEAPONS[s.weapon], i = s.weapon
+    if (s.reload <= 0 && s.res[i] > 0 && s.mag[i] < W.mag && (c.reload || s.mag[i] <= 0)) s.reload = W.reload
+    if (!c.fire || (!W.auto && s.fireKey) || s.reload > 0 || s.draw > 0 || s.mag[i] <= 0 || s.fireCd > 0 || s.useFlag >= 0) return
+    s.fireCd = Math.max(s.fireCd, -0.03) + W.rate
+    s.mag[i]--; s.firedAt = this.time; s.shield = 0
+    const spread = W.spread * (C.spread[s.stance] * (c.ads ? 0.35 : 1) + Math.min(s.speed, 6) * 0.006) * (1 + s.bloom * [1.1, 0.65, 0.4][s.stance])
     s.bloom = Math.min(1.2, s.bloom + 0.13)
     const a = this.rand() * 6.283, r = Math.sqrt(this.rand()) * spread
     const o = eye(s), d = dirOf(s.yaw + Math.cos(a) * r / Math.max(0.3, Math.cos(s.pitch)), s.pitch + Math.sin(a) * r)
-    let t = this.terrain.ray(o, d, C.bulletRange).t, victim: Soldier | null = null, head = false, drone: Drone | null = null
+    let t = this.terrain.ray(o, d, W.range).t, victim: Soldier | null = null, head = false, drone: Drone | null = null
     for (const q of this.soldiers) {
       if (q.team === s.team || !q.alive || dist(q.pos, o) > t + 3) continue
       const h = hitBody(o, d, q)
@@ -315,24 +333,61 @@ export class World {
       if (w > 0 && w < t && Math.hypot(q.pos.x - o.x - d.x * w, q.pos.y - o.y - d.y * w, q.pos.z - o.z - d.z * w) < C.droneRadius) { t = w; victim = null; drone = q }
     }
     const to = v3(o.x + d.x * t, o.y + d.y * t, o.z + d.z * t)
-    this.events.push({ t: 'shot', who: s, from: o, to, hit: t < C.bulletRange })
-    if (victim) { this.events.push({ t: 'hit', by: s, at: to, victim }); this.hurt(victim, head ? C.headDmg : C.bulletDmg, s, head ? 'head' : 'gun', o) }
+    this.events.push({ t: 'shot', who: s, from: o, to, hit: t < W.range })
+    if (victim) { this.events.push({ t: 'hit', by: s, at: to, victim }); this.hurt(victim, head ? W.head : W.dmg, s, i === 2 ? 'pistol' : 'mg', o, head) }
     if (drone) {
       this.events.push({ t: 'hit', by: s, at: to, victim: null })
-      drone.hp -= C.bulletDmg
+      drone.hp -= W.drone
       if (drone.hp <= 0) { s.droneKills++; this.events.push({ t: 'down', by: s, drone }); this.drop(drone) }
     }
   }
 
-  hurt(v: Soldier, dmg: number, by: Soldier | null, how: 'gun' | 'head' | 'drone', from: V3) {
+  /** Késelés: hangtalan, hátulról azonnal halálos. */
+  private knife(s: Soldier, c: Cmd) {
+    if (!c.fire || s.fireCd > 0 || s.draw > 0 || s.useFlag >= 0) return
+    s.fireCd = WEAPONS[1].rate; s.shield = 0
+    this.events.push({ t: 'slash', who: s })
+    let best: Soldier | null = null, bd = WEAPONS[1].range
+    for (const q of this.soldiers) if (q.alive && q.team !== s.team) { const d = dist(q.pos, s.pos); if (d < bd && (d < 0.8 || Math.abs(angDiff(yawTo(s.pos, q.pos), s.yaw)) < 0.8) && this.terrain.sight(eye(s), mid(q)) > 0) { bd = d; best = q } }
+    if (!best) return
+    const back = Math.abs(angDiff(yawTo(best.pos, s.pos), best.yaw)) > 1.9
+    this.events.push({ t: 'hit', by: s, at: mid(best), victim: best })
+    this.hurt(best, back ? 200 : WEAPONS[1].dmg, s, 'knife', s.pos)
+  }
+
+  /** Kézigránát: a jobb gomb kibiztosítja, elengedve eldobja; a gyújtó közben is ketyeg. */
+  private nade(s: Soldier, c: Cmd, dt: number) {
+    if (!s.cook) {
+      if (c.ads && !s.adsKey && s.mag[4] > 0 && s.draw <= 0 && s.fireCd <= 0 && s.useFlag < 0) { s.cook = dt; s.shield = 0 }
+      return
+    }
+    s.cook += dt
+    if (c.ads && s.cook < NADE.fuse) return
+    const v = throwVel(s, s.cook); this.release4(s, v)
+  }
+  private nadeId = 0
+  private release4(s: Soldier, vel: V3) {
+    const o = eye(s), g: Grenade = { id: ++this.nadeId, owner: s, pos: v3(o.x, o.y - 0.05, o.z), vel, fuse: NADE.fuse - s.cook }
+    s.mag[4]--; s.cook = 0; s.fireCd = WEAPONS[4].rate
+    if (g.fuse <= 0) { this.events.push({ t: 'boom', pos: g.pos, armed: true }); this.explode(g.pos, s, NADE.radius, NADE.kill, 'grenade', true); return }
+    this.grenades.push(g); this.events.push({ t: 'throw', who: s })
+  }
+  private flyNade(g: Grenade, dt: number) {
+    g.fuse -= dt
+    if (g.fuse <= 0) { this.events.push({ t: 'boom', pos: { ...g.pos }, armed: true }); this.explode(g.pos, g.owner, NADE.radius, NADE.kill, 'grenade', true); return }
+    if (nadeStep(this.terrain, g.pos, g.vel, dt)) this.events.push({ t: 'bounce', pos: { ...g.pos } })
+  }
+
+  hurt(v: Soldier, dmg: number, by: Soldier | null, how: How, from: V3, head = false) {
     if (!v.alive || v.shield > 0) return
     v.hp -= dmg; v.hurtAt = this.time
     this.events.push({ t: 'hurt', victim: v, from })
-    if (by) { v.brain.hurtBy(by, from) }
+    if (by && by !== v) { v.brain.hurtBy(by, from) }
     if (v.hp > 0) return
     v.alive = false; v.deaths++; v.respawn = v.nextRole === 'op' ? C.respawnOp : C.respawnInf
     if (by && by !== v) by.kills++
-    this.events.push({ t: 'kill', killer: by, victim: v, how })
+    this.events.push({ t: 'kill', killer: by, victim: v, how, head })
+    if (v.cook) this.release4(v, v3(0, 1, 0)) // a kibiztosított gránát kiesik a kezéből
     if (v.drone) this.drop(v.drone)
     v.mode = 'foot'; v.useFlag = -1; v.use = 0
   }
@@ -455,21 +510,43 @@ export class World {
 
   detonate(d: Drone) {
     this.killDrone(d, true)
+    this.explode(d.pos, d.owner, C.blast, C.blastKill, 'drone', false)
+  }
+  private explode(at: V3, by: Soldier, R: number, K: number, how: How, self: boolean) {
+    for (const d of this.drones) if (d.alive && !d.falling && d.team !== by.team && dist(d.pos, at) < K) { by.droneKills++; this.events.push({ t: 'down', by, drone: d }); this.drop(d) }
     for (const s of this.soldiers) {
-      if (!s.alive || s.team === d.team) continue
-      const r = dist(mid(s), d.pos)
-      if (r > C.blast) continue
+      if (!s.alive || (s.team === by.team && !(self && s === by))) continue
+      const r = dist(mid(s), at)
+      if (r > R) continue
       // A repeszek egyenes vonalban szállnak: a test három pontjából annyi sérül, amennyit nem véd fedezék.
-      const from = v3(d.pos.x, d.pos.y + 0.4, d.pos.z), h = eyeH[s.stance]
+      const from = v3(at.x, at.y + 0.4, at.z), h = eyeH[s.stance]
       let open = 0
       for (const k of [0.3, 0.65, 1]) if (this.terrain.sight(from, v3(s.pos.x, s.pos.y + h * k, s.pos.z)) > 0) open += 1 / 3
-      const k = clamp((r - C.blastKill) / (C.blast - C.blastKill), 0, 1)
+      const k = clamp((r - K) / (R - K), 0, 1)
       let dmg = (k === 0 ? 170 : 15 + 125 * (1 - k)) * open
       if (s.stance === 2 && k > 0) dmg *= 0.6
       if (r < 3) dmg = Math.max(dmg, 45) // a lökéshullám fedezék mögött is sebez
-      if (dmg > 1) this.hurt(s, dmg, d.owner, 'drone', d.pos)
+      if (dmg > 1) this.hurt(s, dmg, by, how, at)
     }
   }
+}
+
+/** A dobás kezdősebessége a tartás ideje szerint. */
+export function throwVel(s: { yaw: number; pitch: number }, held: number): V3 {
+  const v = lerp(NADE.vMin, NADE.vMax, clamp(held / NADE.charge, 0, 1)), d = dirOf(s.yaw, clamp(s.pitch + NADE.lift, -1.5, 1.5))
+  return v3(d.x * v, d.y * v, d.z * v)
+}
+/** A gránát egy lépése; true, ha nagyobbat pattant. A HUD ugyanezzel rajzolja az ívet. */
+export function nadeStep(T: Terrain, p: V3, v: V3, dt: number) {
+  v.y -= NADE.gravity * dt
+  const l = Math.hypot(v.x, v.y, v.z); if (l < 0.05) return false
+  const d = v3(v.x / l, v.y / l, v.z / l), t = T.ray(p, d, l * dt + 0.08).t
+  if (t >= l * dt + 0.07 && p.y + v.y * dt > T.height(p.x + v.x * dt, p.z + v.z * dt) + 0.06) { p.x += v.x * dt; p.y += v.y * dt; p.z += v.z * dt; return false }
+  const go = Math.max(0, t - 0.08); p.x += d.x * go; p.y += d.y * go; p.z += d.z * go
+  const n = T.normal(p, d), k = v.x * n.x + v.y * n.y + v.z * n.z
+  if (k < 0) { v.x = (v.x - n.x * k) * 0.6 - n.x * k * 0.35; v.y = (v.y - n.y * k) * 0.6 - n.y * k * 0.35; v.z = (v.z - n.z * k) * 0.6 - n.z * k * 0.35 }
+  p.y = Math.max(p.y, T.height(p.x, p.z) + 0.07)
+  return k < -2
 }
 
 /** Sugár és egy katona teste (kapszula) metszése. */

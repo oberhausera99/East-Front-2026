@@ -1,7 +1,8 @@
 # Halálzóna (East Front 2026)
 
 Belső nézetes 3D háborús játék böngészőben. Két csapat próbál átjutni a másik drónokkal ellenőrzött halálzónáján,
-hogy az ellenséges hátországban egyszerre mind az öt zászlóját kitűzze. Jelenleg egyjátékos, botokkal (10 a 10 ellen).
+hogy az ellenséges hátországban egyszerre mind az öt zászlóját kitűzze. Jelenleg egyjátékos, botokkal (16 a 16 ellen).
+Minden játékosnál négy tárgy van (1–4): kés, pisztoly, géppuska, 3 kézigránát; az értékeik a `src/config.ts` `WEAPONS` és `NADE` részében állíthatók.
 
 ## Futtatás
 
@@ -41,4 +42,4 @@ npm run update
 
 A megváltozott `update/` mappát a `main` ágra kell feltölteni. Új teljes csomag csak akkor kell, ha a `desktop/main.cjs` vagy az Electron változik.
 
-Ellenőrzések: `node test/drone.ts` (a drón szabályai), `xvfb-run -a node test/updater.cjs <program>` (a frissítő).
+Ellenőrzések: `node test/drone.ts` (a drón szabályai), `node test/weapons.ts` (a fegyverek szabályai), `node test/items.cjs <mappa>` (tárgyak a képernyőn), `xvfb-run -a node test/updater.cjs <program>` (a frissítő).

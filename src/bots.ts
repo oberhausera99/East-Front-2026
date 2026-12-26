@@ -1,4 +1,4 @@
-import { C, side } from './config.ts'
+import { C, NADE, side, type Slot } from './config.ts'
 import { clamp, dist, dist2, type House, type V3 } from './terrain.ts'
 import { angDiff, emptyCmd, eye, yawTo, type Cmd, type Drone, type Flag, type Soldier, type World } from './sim.ts'
 
@@ -99,10 +99,10 @@ export class Brain {
 
   reset() {
     this.route = []; this.goal = null; this.prey = null; this.hide = 0; this.calm = 0; this.aimId = -1; this.rethink = 0; this.alarm = 0; this.hunt = -1; this.patrol = null
-    this.wait = this.w.rand() * 5
+    this.nadeT = 0; this.wait = this.w.rand() * 5
     this.cmd = emptyCmd(); this.cmd.yaw = this.s.yaw
     const sc = this.w.score(), mates = this.w.soldiers.filter(q => q.team === this.s.team && q !== this.s && q.brain?.defend && q.alive).length
-    this.defend = sc[1 - this.s.team] >= 3 && mates < 2
+    this.defend = sc[1 - this.s.team] >= 3 && mates < 3
   }
   hurtBy(by: Soldier, from: V3) {
     this.alarm = 4; this.alarmAt = { ...from }
@@ -122,12 +122,25 @@ export class Brain {
   private foot(dt: number) {
     const { s, w, cmd: c } = this
     c.stance = 0
+    c.weapon = this.armed()
+    if (this.nadeT > 0) { // gránátdobás folyamatban
+      this.nadeT -= dt; c.weapon = 4; this.turn(this.nadeYaw, 0.35, dt, 9)
+      c.ads = s.weapon === 4 && s.draw <= 0 && (!s.cook || s.cook < this.nadeHold); c.stance = 0
+      if (s.mag[4] < this.nadeLeft) this.nadeT = 0
+      return
+    }
+    for (const g of w.grenades) if (dist(g.pos, s.pos) < 9 && dist(g.pos, s.pos) > 0.1) { c.mz = 1; c.sprint = true; this.turn(yawTo(g.pos, s.pos), 0, dt, 10); return } // menekülés
     // 1. ellenséges katona
     let foe: Soldier | null = null, fd = 105
     for (const q of w.soldiers) if (q.team !== s.team && q.alive && w.time - s.seen[q.id] < 1.2) { const d = dist(q.pos, s.pos); if (d < fd) { fd = d; foe = q } }
     if (foe) {
       const e = eye(foe); e.y -= 0.35
       this.aim(e, foe.id, dt, fd)
+      if (c.weapon === 1) { c.mz = 1; c.sprint = true; c.fire = fd < 2.2; return }
+      if (this.aimT > 2 && fd > 13 && fd < 38 && s.mag[4] > 0 && w.rand() < dt * 0.25 * this.skill) { // megbújt ellenfél ellen gránát
+        const v = Math.sqrt((fd * NADE.gravity) / Math.sin(2 * (0.35 + NADE.lift)))
+        this.nadeT = 3.5; this.nadeLeft = s.mag[4]; this.nadeYaw = yawTo(s.pos, foe.pos) + (w.rand() - 0.5) * 0.12; this.nadeHold = clamp((v * 0.9 - NADE.vMin) / (NADE.vMax - NADE.vMin), 0.1, 1) * NADE.charge
+      }
       c.stance = fd > 22 ? 1 : 0
       c.ads = fd > 18
       if (fd < 22) c.mx = Math.sin(this.t * 1.7 + s.id) * 0.8
@@ -139,7 +152,7 @@ export class Brain {
     for (const d of w.drones) if (d.team !== s.team && !d.falling) { const l = dist(d.pos, s.pos); if (l < dd && (!d.landed || l < 16)) { dd = l; dr = d } }
     if (dr) {
       const known = dr.aw[s.id] >= 1, close = -((dr.vel.x * (dr.pos.x - s.pos.x) + dr.vel.y * (dr.pos.y - s.pos.y) + dr.vel.z * (dr.pos.z - s.pos.z)) / Math.max(1, dd))
-      if (known && dd < 70 && w.terrain.sight(eye(s), dr.pos) > 0.3) {
+      if (known && c.weapon !== 1 && dd < 70 && w.terrain.sight(eye(s), dr.pos) > 0.3) {
         const lead = dd / 800
         this.aim({ x: dr.pos.x + dr.vel.x * lead, y: dr.pos.y + dr.vel.y * lead, z: dr.pos.z + dr.vel.z * lead }, 1000 + dr.id, dt, dd)
         if (close > 14 && dd < 28) { c.mx = s.id % 2 ? 1 : -1; c.stance = 0; c.sprint = true }
@@ -153,10 +166,13 @@ export class Brain {
       c.stance = 1
     } else this.hide = 0
     this.aimId = -1
-    if (s.ammo < 35) c.reload = true
+    if (s.weapon === 3 && s.mag[3] < 35) c.reload = true
     this.objective(dt)
   }
 
+  private nadeT = 0; private nadeLeft = 0; private nadeYaw = 0; private nadeHold = 0
+  /** A legjobb tárgy, amihez még van lőszer. */
+  private armed(): Slot { const s = this.s; return s.mag[3] + s.res[3] > 0 ? 3 : s.mag[2] + s.res[2] > 0 ? 2 : 1 }
   private objective(dt: number) {
     const { s, w, cmd: c } = this, sd = side(s.team)
     if (this.rethink <= 0) {
@@ -218,7 +234,7 @@ export class Brain {
     const e = eye(s), yaw = yawTo(e, p), pitch = Math.atan2(p.y - e.y, Math.hypot(p.x - e.x, p.z - e.z))
     this.turn(yaw + this.errA, pitch + this.errP, dt, 7 * sk)
     const off = Math.abs(angDiff(yaw, c.yaw)) + Math.abs(pitch - c.pitch)
-    c.fire = this.aimT > 0.45 / sk && off < 0.1 && (this.t * 1.3 + s.id * 0.37) % 1 < (d < 25 ? 0.85 : 0.5)
+    c.fire = this.aimT > 0.45 / sk && off < 0.1 && (this.t * 1.3 + s.id * 0.37) % 1 < (d < 25 ? 0.85 : 0.5) && (s.weapon !== 2 || (this.t * 4) % 1 < 0.5)
   }
 
   // ---- drónkezelő; true = a drón mód foglalkoztatja ----

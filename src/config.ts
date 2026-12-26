@@ -3,8 +3,8 @@ export const C = {
   halfW: 400,        // a pálya fél szélessége
   zone: 600,         // a halálzóna mélysége a frontvonaltól, mindkét irányban
   safe: 250,         // a biztonsági zóna mélysége
-  teamSize: 10,
-  operators: 3,      // ennyi drónkezelő csapatonként
+  teamSize: 16,
+  operators: 4,      // ennyi drónkezelő csapatonként
   matchTime: 20 * 60,
   flagTime: 5,
   flagRadius: 3,
@@ -22,17 +22,28 @@ export const C = {
 
   recoil: [0.0085, 0.0034, 0.0019],              // felrúgás állva / guggolva / hasalva, radián lövésenként
   spread: [0.024, 0.0105, 0.006],               // szórás állva / guggolva / hasalva
-  mag: 100, fireRate: 10, reload: 3.6, bulletDmg: 26, headDmg: 70, bulletRange: 420,
 
-  droneSpeed: 27, droneTurbo: 38, droneAccel: 2.4, droneHp: 75, droneRadius: 0.36,   // 3 találat; kicsi célpont
-  battery: 110, droneReload: 4, botDroneWait: 10,   // új drón ennyi idő múlva; a botok ennyivel többet várnak
+  droneSpeed: 27, droneTurbo: 38, droneAccel: 2.4, droneHp: 75, droneRadius: 0.36,   // kicsi célpont; a géppuska pontosan 3 találattal szedi le
+  battery: 110, droneReload: 4, botDroneWait: 15,   // új drón ennyi idő múlva; a botok ennyivel többet várnak
   goggles: 1.2,
   landSpeed: 6.5, motion: 45,        // ennél lassabban leszállva nem robban; ilyen közel jelzi a mozgást a földről
   signalFade: 60, signalLost: 220,   // ennyivel a frontvonalon túl gyengül / szakad meg a jel
   blast: 16, blastKill: 5,          // repeszhatás: eddig sebez / eddig biztosan halálos (fedezék nélkül)
-  airSense: 1.05,    // milyen gyorsan veszi észre a drón a katonát
+  airSense: 0.95,    // milyen gyorsan veszi észre a drón a katonát
   airView: 135, groundView: 150,     // észlelési távolságok
 }
+/** Az 1-4. billentyűn lévő tárgyak (a 0. elem üres). speed: mozgás szorzója; drone: sebzés drónon; quiet: nem árulja el a lövőt. */
+export const WEAPONS = [
+  { name: '', speed: 1, dmg: 0, head: 0, drone: 0, rate: 1, mag: 0, reserve: 0, reload: 1, spread: 1, recoil: 1, range: 0, draw: 0, auto: false },
+  { name: 'Kés', speed: 1.22, dmg: 65, head: 65, drone: 0, rate: 0.55, mag: 0, reserve: 0, reload: 1, spread: 1, recoil: 0, range: 2.3, draw: 0.25, auto: true },
+  { name: 'Pisztoly', speed: 1.1, dmg: 21, head: 55, drone: 13, rate: 0.17, mag: 15, reserve: 45, reload: 1.6, spread: 0.75, recoil: 1.5, range: 180, draw: 0.35, auto: false },
+  { name: 'Géppuska', speed: 0.92, dmg: 36, head: 130, drone: 25, rate: 0.1, mag: 100, reserve: 200, reload: 3.6, spread: 1, recoil: 1, range: 420, draw: 0.6, auto: true },
+  { name: 'Kézigránát', speed: 1.08, dmg: 0, head: 0, drone: 0, rate: 0.6, mag: 3, reserve: 0, reload: 1, spread: 1, recoil: 0, range: 0, draw: 0.4, auto: false },
+]
+export type Slot = 1 | 2 | 3 | 4
+/** Kézigránát: a gyújtó a kibiztosításkor indul; charge: ennyi tartás adja a legnagyobb dobást. */
+export const NADE = { fuse: 4.5, charge: 1.6, vMin: 7, vMax: 24, lift: 0.18, gravity: 12, radius: 11, kill: 3.5 }
+
 /** Napszakok sorban. eyes: mennyire lát a szem és a nappali kamera; heat: mennyire hatékony a hőkamera. */
 export const DAY = [
   { name: 'Reggel', eyes: 0.9, heat: 1 },
