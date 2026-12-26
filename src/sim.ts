@@ -1,5 +1,5 @@
-import { C, DAY, DAY_LEN, NADE, THERMAL, WEAPONS, side, type Slot, type Team } from './config.ts'
-import { Terrain, clamp, dist, dist2, lerp, rng, smooth, v3, type V3 } from './terrain.ts'
+import { BREAK, C, DAY, DAY_LEN, NADE, THERMAL, WEAPONS, side, type Slot, type Team } from './config.ts'
+import { Terrain, clamp, dist, dist2, lerp, rng, smooth, v3, type Break, type V3 } from './terrain.ts'
 import { Brain } from './bots.ts'
 
 /** Egy játékos (ember vagy bot) egy képkockányi szándéka. Többjátékos módban ez megy majd a hálózaton. */
@@ -32,12 +32,13 @@ export type Drone = {
   hp: number; battery: number; signal: number; alive: boolean; aw: Float32Array; seen: Float32Array; tick: number; leafy: boolean; falling: boolean; thermal: boolean; landed: boolean; landedAt: number; motion: number
 }
 export type Flag = { idx: number; home: Team; pos: V3; up: boolean; progress: number; by: number }
-export type How = 'knife' | 'pistol' | 'mg' | 'grenade' | 'drone' | 'switch'
+export type How = 'knife' | 'pistol' | 'mg' | 'grenade' | 'drone' | 'collapse' | 'switch'
 export type Grenade = { id: number; owner: Soldier; pos: V3; vel: V3; fuse: number }
 export type Ev =
   | { t: 'shot'; who: Soldier; from: V3; to: V3; hit: boolean }
   | { t: 'boom'; pos: V3; armed: boolean }
   | { t: 'kill'; killer: Soldier | null; victim: Soldier; how: How; head: boolean }
+  | { t: 'break'; b: Break }
   | { t: 'slash'; who: Soldier }
   | { t: 'throw'; who: Soldier }
   | { t: 'bounce'; pos: V3 }
@@ -321,7 +322,8 @@ export class World {
     s.bloom = Math.min(1.2, s.bloom + 0.13)
     const a = this.rand() * 6.283, r = Math.sqrt(this.rand()) * spread
     const o = eye(s), d = dirOf(s.yaw + Math.cos(a) * r / Math.max(0.3, Math.cos(s.pitch)), s.pitch + Math.sin(a) * r)
-    let t = this.terrain.ray(o, d, W.range).t, victim: Soldier | null = null, head = false, drone: Drone | null = null
+    const ground = this.terrain.ray(o, d, W.range)
+    let t = ground.t, victim: Soldier | null = null, head = false, drone: Drone | null = null
     for (const q of this.soldiers) {
       if (q.team === s.team || !q.alive || dist(q.pos, o) > t + 3) continue
       const h = hitBody(o, d, q)
@@ -334,6 +336,7 @@ export class World {
     }
     const to = v3(o.x + d.x * t, o.y + d.y * t, o.z + d.z * t)
     this.events.push({ t: 'shot', who: s, from: o, to, hit: t < W.range })
+    if (!victim && !drone && t < W.range) this.wreck(this.terrain.chip(to, d, ground, BREAK.bullet[i], this.rand), s)
     if (victim) { this.events.push({ t: 'hit', by: s, at: to, victim }); this.hurt(victim, head ? W.head : W.dmg, s, i === 2 ? 'pistol' : 'mg', o, head) }
     if (drone) {
       this.events.push({ t: 'hit', by: s, at: to, victim: null })
@@ -349,7 +352,7 @@ export class World {
     this.events.push({ t: 'slash', who: s })
     let best: Soldier | null = null, bd = WEAPONS[1].range
     for (const q of this.soldiers) if (q.alive && q.team !== s.team) { const d = dist(q.pos, s.pos); if (d < bd && (d < 0.8 || Math.abs(angDiff(yawTo(s.pos, q.pos), s.yaw)) < 0.8) && this.terrain.sight(eye(s), mid(q)) > 0) { bd = d; best = q } }
-    if (!best) return
+    if (!best) { const d = dirOf(s.yaw, s.pitch), o = eye(s), h = this.terrain.ray(o, d, WEAPONS[1].range); if (h.t < WEAPONS[1].range) this.wreck(this.terrain.chip(v3(o.x + d.x * h.t, o.y + d.y * h.t, o.z + d.z * h.t), d, h, BREAK.bullet[1], this.rand), s); return }
     const back = Math.abs(angDiff(yawTo(best.pos, s.pos), best.yaw)) > 1.9
     this.events.push({ t: 'hit', by: s, at: mid(best), victim: best })
     this.hurt(best, back ? 200 : WEAPONS[1].dmg, s, 'knife', s.pos)
@@ -512,6 +515,13 @@ export class World {
     this.killDrone(d, true)
     this.explode(d.pos, d.owner, C.blast, C.blastKill, 'drone', false)
   }
+  /** Rombolás következményei: események, és az összedőlő ház maga alá temeti a bent lévőket. */
+  private wreck(bs: Break[], by: Soldier) {
+    for (const b of bs) {
+      this.events.push({ t: 'break', b })
+      if (b.collapse) for (const s of this.soldiers) if (s.alive && (s.team !== by.team || s === by) && this.terrain.inside(s.pos, 0.3) === b.collapse) this.hurt(s, 200, by, 'collapse', b.pos)
+    }
+  }
   private explode(at: V3, by: Soldier, R: number, K: number, how: How, self: boolean) {
     for (const d of this.drones) if (d.alive && !d.falling && d.team !== by.team && dist(d.pos, at) < K) { by.droneKills++; this.events.push({ t: 'down', by, drone: d }); this.drop(d) }
     for (const s of this.soldiers) {
@@ -528,6 +538,7 @@ export class World {
       if (r < 3) dmg = Math.max(dmg, 45) // a lökéshullám fedezék mögött is sebez
       if (dmg > 1) this.hurt(s, dmg, by, how, at)
     }
+    this.wreck(this.terrain.blast(at, how === 'drone' ? BREAK.drone : BREAK.grenade, this.rand), by) // a fedezék előbb véd, csak aztán omlik le
   }
 }
 

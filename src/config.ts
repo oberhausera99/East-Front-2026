@@ -44,6 +44,14 @@ export type Slot = 1 | 2 | 3 | 4
 /** Kézigránát: a gyújtó a kibiztosításkor indul; charge: ennyi tartás adja a legnagyobb dobást. */
 export const NADE = { fuse: 4.5, charge: 1.6, vMin: 7, vMax: 24, lift: 0.18, gravity: 12, radius: 11, kill: 3.5 }
 
+/** Rombolás. R: a kiütött lyuk sugara, tree: ezen belül dől ki a fa, metal: roncs sebzése (3 pont a teljes szétverés). */
+export const BREAK = {
+  drone: { R: 1.9, tree: 3.4, metal: 1 }, grenade: { R: 1.15, tree: 1.7, metal: 0.34 },
+  bullet: [0, 0.8, 0.5, 1, 0],       // egy találat ereje a kézben tartott tárgy szerint
+  tough: { house: 10, ceiling: 9, roof: 35, crate: 6, wall: 16, sandbag: 22, wreck: 1e9 }, // ennyi géppuskatalálat üt lyukat egy fél méteres foltba
+  collapse: 0.5,                     // ha a tartófalaknak ennél kisebb része áll, a ház összedől
+}
+
 /** Napszakok sorban. eyes: mennyire lát a szem és a nappali kamera; heat: mennyire hatékony a hőkamera. */
 export const DAY = [
   { name: 'Reggel', eyes: 0.9, heat: 1 },

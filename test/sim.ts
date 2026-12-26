@@ -2,7 +2,7 @@
 import { World } from '../src/sim.ts'
 import { C } from '../src/config.ts'
 const N = Number(process.argv[2] ?? 6), SEED = Number(process.argv[3] ?? 1000)
-const sum = { knife: 0, pistol: 0, mg: 0, grenade: 0, drone: 0, down: 0, placed: 0, removed: 0 } as Record<string, number>
+const sum = { knife: 0, pistol: 0, mg: 0, grenade: 0, collapse: 0, drone: 0, down: 0, placed: 0, removed: 0 } as Record<string, number>
 const wins = [0, 0, 0]
 let cross = 0, spawns = 0, ms = 0, worst = 0, steps = 0
 for (let n = 0; n < N; n++) {

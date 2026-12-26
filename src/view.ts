@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { C, TEAM, WEAPONS } from './config.ts'
-import { clamp, lerp, rng, smooth, type Terrain, type V3 } from './terrain.ts'
+import { clamp, lerp, rng, smooth, type Box, type Break, type House, type Terrain, type V3 } from './terrain.ts'
 import { angDiff, eyeH, type Drone, type Ev, type Soldier, type World } from './sim.ts'
 import { box, cyl, droneRig, itemGeos, mat, merge, part, soldierRig, treeGeos, type DroneRig, type Rig } from './models.ts'
 
@@ -95,7 +95,7 @@ export class View {
         vec3 sg=floor(v*170.);float st=step(.9972,h(sg.xy+sg.z*17.))*star*smoothstep(.05,.3,y);c+=st*vec3(.75,.8,.9)*(1.-smoothstep(.4,.6,q));c=mix(c,cloud,smoothstep(.42,.75,q)*smoothstep(.02,.22,y)*.75);float g=max(dot(v,sun),0.);c+=glow*(pow(g,6.)*.22*(1.-star*.8)+pow(g,90.)*.6+star*smoothstep(.9993,.9997,g));gl_FragColor=vec4(c,1.);\n#include <colorspace_fragment>\n}`,
     }))
     this.sky.frustumCulled = false; s.add(this.sky)
-    this.ground(T); this.water(); this.forest(T); this.props(T)
+    this.scene.add(this.bits, this.stumps); this.ground(T); this.water(); this.forest(T); this.props(T)
     this.grass = this.makeGrass()
     for (const q of w.soldiers) this.rigs.push(this.newRig(q))
     this.pop = new Float32Array(w.soldiers.length)
@@ -155,41 +155,23 @@ export class View {
     for (const [k, ids] of cells) {
       const [kind, i, j] = k.split(',').map(Number), m = new THREE.InstancedMesh(geos[kind], tm, ids.length)
       ids.forEach((id, n) => {
-        const t = T.trees[id]; o.position.set(t.x, t.y, t.z); o.rotation.set((R() - 0.5) * 0.06, t.rot, (R() - 0.5) * 0.06); o.scale.set(t.h * (0.9 + R() * 0.25), t.h, t.h * (0.9 + R() * 0.25)); o.updateMatrix(); m.setMatrixAt(n, o.matrix)
+        const t = T.trees[id]; o.position.set(t.x, t.y, t.z); o.rotation.set((R() - 0.5) * 0.06, t.rot, (R() - 0.5) * 0.06); o.scale.set(t.h * (0.9 + R() * 0.25), t.h, t.h * (0.9 + R() * 0.25)); o.updateMatrix(); m.setMatrixAt(n, o.matrix); this.where[id] = { m, n }
         m.setColorAt(n, c.setScalar(0.8 + R() * 0.4))
       })
-      m.castShadow = m.receiveShadow = true; m.computeBoundingSphere(); this.scene.add(m); this.trees.push({ m, x: (i + 0.5) * S, z: (j + 0.5) * S })
+      m.castShadow = m.receiveShadow = true; m.computeBoundingSphere(); m.boundingSphere!.radius += 14; this.scene.add(m); this.trees.push({ m, x: (i + 0.5) * S, z: (j + 0.5) * S })
     }
   }
   private props(T: Terrain) {
     const g: THREE.BufferGeometry[] = [], R = rng(11)
+    let at = 0, seen = 0
+    const own = (src: string, geos: THREE.BufferGeometry[]) => { g.push(...geos); const from = this.count(g, seen, at), to = this.count(g, g.length); this.spans.set(src, [from, to - from]); seen = g.length; at = to }
     for (const b of T.boxes) {
-      const w = b.hw * 2, d = b.hd * 2, h = b.y1 - b.y0, y = (b.y0 + b.y1) / 2
-      if (b.kind === 'wall') {
-        g.push(box(w, h, d, 0x8b7f6d, b.x, y, b.z))
-        for (let i = 0; i < 4; i++) g.push(box(0.4 + R() * 0.5, 0.3, 0.4 + R() * 0.5, 0x75604f, b.x + (R() - 0.5) * (w + 2), T.height(b.x, b.z) + 0.1, b.z + (R() - 0.5) * (d + 2), R(), R() * 3))
-      } else if (b.kind === 'sandbag') {
-        const along = d > w, L = along ? d : w, rows = Math.ceil((b.y1 - b.y0 - 0.9) / 0.28)
-        for (let r = 0; r < rows; r++) for (let q = -L / 2 + (r % 2 ? 0.55 : 0.3); q < L / 2; q += 0.62) {
-          const s = 0.95 + R() * 0.12
-          g.push(part(new THREE.IcosahedronGeometry(0.36, 1).scale(along ? 1.1 : 0.98 * s, 0.5, along ? 0.98 * s : 1.1), [0x8c7f5f, 0x7e7355, 0x978a69][Math.floor(R() * 3)], b.x + (along ? 0 : q), b.y1 - 0.12 - r * 0.28, b.z + (along ? q : 0)))
-        }
-      } else {
-        const along = d > w, ry = along ? 0 : Math.PI / 2, base = b.y1 - 1.7, R0 = 0x4c372b, R1 = 0x352a24
-        const t = merge([box(3.2, 0.75, 6.4, R0, 0, 0.95, 0), box(0.6, 0.85, 6.5, R1, -1.45, 0.42, 0), box(0.6, 0.85, 6.5, R1, 1.45, 0.42, 0), box(3, 0.4, 1.2, R0, 0, 1, -3.1, 0.6), cyl(1, 1.25, 0.65, 9, R1, 0.15, 1.65, 0.3), cyl(0.09, 0.1, 3.4, 7, R1, 0.3, 1.5, -2.2, Math.PI / 2 - 0.12), ...[-2.2, -1.1, 0, 1.1, 2.2].flatMap(z => [-1.72, 1.72].map(x => cyl(0.38, 0.38, 0.14, 9, 0x2a2320, x, 0.4, z, 0, Math.PI / 2)))])
-        t.applyMatrix4(new THREE.Matrix4().makeRotationY(ry + (R() < 0.5 ? Math.PI : 0)).setPosition(b.x, base, b.z)); g.push(t)
-        if (R() < 0.45) this.smokes.push({ x: b.x, y: b.y1 + 0.3, z: b.z })
-      }
+      if (b.kind === 'wall') for (let i = 0; i < 4; i++) { const w = b.hw * 2, d = b.hd * 2; g.push(box(0.4 + R() * 0.5, 0.3, 0.4 + R() * 0.5, 0x75604f, b.x + (R() - 0.5) * (w + 2), T.height(b.x, b.z) + 0.1, b.z + (R() - 0.5) * (d + 2), R(), R() * 3)) }
+      at = this.count(g, g.length); seen = g.length
+      own(b.src!, this.boxGeos(b))
+      if (b.kind === 'wreck' && R() < 0.45) this.smokes.push({ x: b.x, y: b.y1 + 0.3, z: b.z })
     }
-    for (const H of T.houses) { // bejárható házak
-      const wall = [0xa79c86, 0x8d8a7c, 0x9a7f66, 0xb3ab97][Math.floor(R() * 4)], L = H.along ? H.hd * 2 : H.hw * 2, W = H.along ? H.hw * 2 : H.hd * 2, top = H.y + H.h + 0.15, ry = H.along ? 0 : Math.PI / 2
-      for (const b of H.parts) if (b.kind !== 'roof') g.push(box(b.hw * 2, b.y1 - b.y0, b.hd * 2, b.kind === 'house' ? wall : b.kind === 'crate' ? 0x6b5236 : 0xb09a7c, b.x, (b.y0 + b.y1) / 2, b.z))
-      g.push(box(H.hw * 2, 0.1, H.hd * 2, 0x6f5a42, H.x, H.y, H.z)) // padló
-      const roof = new THREE.CylinderGeometry(W * 0.62, W * 0.62, L + 0.9, 3, 1).rotateX(-Math.PI / 2) as THREE.BufferGeometry
-      roof.scale(1.08, 0.62, 1); g.push(part(roof, [0x5d4437, 0x4b4b4d, 0x6b4a39][Math.floor(R() * 3)], H.x, top + W * 0.19, H.z, 0, ry))
-      g.push(box(0.6, 1.5, 0.6, 0x6e5548, H.x + (H.along ? W * 0.2 : L * 0.25), top + W * 0.45, H.z + (H.along ? L * 0.25 : W * 0.2)))
-      for (const d of H.doors) for (const s of [-1, 1]) g.push(box(d.nx ? 0.34 : 0.12, 2.5, d.nx ? 0.12 : 0.34, 0x4b3a2c, d.x + d.nz * s * 0.75, H.y + 1.25, d.z + d.nx * s * 0.75)) // ajtófélfa
-    }
+    T.houses.forEach((H, i) => { at = this.count(g, g.length); seen = g.length; own('h' + i, this.houseGeos(H, i)) })
     for (const p of T.posts) { // drónkezelői állás álcahálóval és antennával
       const net = new THREE.PlaneGeometry(9, 8, 6, 5).rotateX(-Math.PI / 2), a = net.attributes.position
       for (let i = 0; i < a.count; i++) a.setY(i, 2.5 - Math.hypot(a.getX(i), a.getZ(i)) * 0.16 + (R() - 0.5) * 0.25)
@@ -202,7 +184,103 @@ export class View {
       const X = x + R() * 2, Z = (R() - 0.5) * 2, y = T.height(X, Z)
       g.push(cyl(0.05, 0.06, 1.5, 4, 0x4b3b2a, X, y + 0.6, Z, 0.2, (R() - 0.5) * 0.5), cyl(0.05, 0.06, 1.7, 4, 0x4b3b2a, X + 0.3, y + 0.5, Z, 0.9, 0.6), box(5.2, 0.025, 0.025, 0x3a3532, X + 2.5, y + 1, Z, 0, 0, (R() - 0.5) * 0.08), box(5.2, 0.025, 0.025, 0x3a3532, X + 2.5, y + 0.55, Z, 0, 0, (R() - 0.5) * 0.1))
     }
-    const m = new THREE.Mesh(merge(g), mat); m.castShadow = m.receiveShadow = true; this.scene.add(m)
+    const m = this.solid = new THREE.Mesh(merge(g), mat); m.castShadow = m.receiveShadow = true; this.scene.add(m)
+  }
+
+  // ---- rombolható tárgyak: ép állapotban egyetlen közös hálóban vannak, sérüléskor kapnak sajátot ----
+  private solid!: THREE.Mesh; private spans = new Map<string, [number, number]>(); private broken = new Map<string, THREE.Mesh>(); private dirty = new Set<string>()
+  private where: { m: THREE.InstancedMesh; n: number }[] = []; private falling: { id: number; t: number; q: THREE.Quaternion; dx: number; dz: number; base: THREE.Matrix4 }[] = []
+  private bits = this.pool(new THREE.BoxGeometry(1, 0.6, 0.8), 900); private stumps = this.pool(new THREE.CylinderGeometry(0.9, 1.1, 1, 8), 400); private bi = 0; private si = 0
+  private scorch: THREE.Mesh[] = []; private sci = 0
+  private pool(g: THREE.BufferGeometry, n: number) { const m = new THREE.InstancedMesh(g, new THREE.MeshLambertMaterial(), n); m.count = 0; m.frustumCulled = false; m.receiveShadow = true; m.setColorAt(0, col(0xffffff)); return m }
+  private count(g: THREE.BufferGeometry[], to: number, base = 0) { let n = base; if (!base) for (let i = 0; i < to; i++) n += g[i].attributes.position.count; return n }
+  private boxGeos(b: Box): THREE.BufferGeometry[] {
+    const T = this.w.terrain, R = rng(Math.round(b.x * 71 + b.z * 13)), w = b.hw * 2, d = b.hd * 2, h = b.y1 - b.y0, g: THREE.BufferGeometry[] = []
+    if (b.kind === 'wall') return [box(w, h, d, 0x8b7f6d, b.x, (b.y0 + b.y1) / 2, b.z)]
+    if (b.kind === 'sandbag') {
+      const along = b.hd > b.hw, L = along ? d : w, lo = Math.max(b.y0, Math.min(T.height(b.x - b.hw, b.z - b.hd), T.height(b.x + b.hw, b.z + b.hd), T.height(b.x, b.z)) - 0.5), rows = Math.ceil((b.y1 - lo) / 0.28)
+      for (let r = 0; r < rows; r++) for (let q = -L / 2 + (r % 2 ? 0.55 : 0.3); q < L / 2; q += 0.62) {
+        const s = 0.95 + R() * 0.12
+        g.push(part(new THREE.IcosahedronGeometry(0.36, 1).scale(along ? 1.1 : 0.98 * s, 0.5, along ? 0.98 * s : 1.1), [0x8c7f5f, 0x7e7355, 0x978a69][Math.floor(R() * 3)], b.x + (along ? 0 : q), b.y1 - 0.12 - r * 0.28, b.z + (along ? q : 0)))
+      }
+      return g
+    }
+    const ry = (d > w ? 0 : Math.PI / 2) + (R() < 0.5 ? Math.PI : 0), dead = b.hp === 0, base = b.y1 - (dead ? 0.7 : 1.7), A = dead ? 0x1d1816 : 0x4c372b, B = dead ? 0x141110 : 0x352a24
+    const t = merge(dead ? [box(3, 0.45, 5.8, A, 0, 0.3, 0, 0.05, 0.08, 0.06), box(0.6, 0.6, 4.2, B, -1.5, 0.25, 0.7, 0, 0.2, 0.2), box(0.6, 0.5, 5, B, 1.6, 0.2, -0.3, 0, -0.15, -0.3), cyl(1, 1.25, 0.65, 9, B, 1.1, 0.45, 2.3, 1.1, 0.4), cyl(0.09, 0.1, 2.6, 7, B, -0.8, 0.5, -2.4, 1.5, 0.7)]
+      : [box(3.2, 0.75, 6.4, A, 0, 0.95, 0), box(0.6, 0.85, 6.5, B, -1.45, 0.42, 0), box(0.6, 0.85, 6.5, B, 1.45, 0.42, 0), box(3, 0.4, 1.2, A, 0, 1, -3.1, 0.6), cyl(1, 1.25, 0.65, 9, B, 0.15, 1.65, 0.3), cyl(0.09, 0.1, 3.4, 7, B, 0.3, 1.5, -2.2, Math.PI / 2 - 0.12), ...[-2.2, -1.1, 0, 1.1, 2.2].flatMap(z => [-1.72, 1.72].map(x => cyl(0.38, 0.38, 0.14, 9, 0x2a2320, x, 0.4, z, 0, Math.PI / 2)))])
+    t.applyMatrix4(new THREE.Matrix4().makeRotationY(ry).setPosition(b.x, base, b.z)); return [t]
+  }
+  private houseGeos(H: House, i: number): THREE.BufferGeometry[] {
+    const R = rng(i * 97 + 5), g: THREE.BufferGeometry[] = [], wall = [0xa79c86, 0x8d8a7c, 0x9a7f66, 0xb3ab97][Math.floor(R() * 4)], tile = [0x5d4437, 0x4b4b4d, 0x6b4a39][Math.floor(R() * 3)], W = H.along ? H.hw * 2 : H.hd * 2, top = H.y + H.h + 0.15
+    const has = (x: number, y: number, z: number, kind: string) => H.parts.some(b => b.kind === kind && Math.abs(b.x - x) <= b.hw + 0.05 && Math.abs(b.z - z) <= b.hd + 0.05 && y >= b.y0 && y <= b.y1)
+    const segs = new Set<number>()
+    for (const b of H.parts) {
+      if (b.kind !== 'roof') { g.push(box(b.hw * 2, b.y1 - b.y0, b.hd * 2, b.kind === 'house' ? wall : b.kind === 'crate' ? 0x6b5236 : 0xb09a7c, b.x, (b.y0 + b.y1) / 2, b.z)); continue }
+      if (segs.has(b.seg!)) continue; segs.add(b.seg!)
+      const roof = new THREE.CylinderGeometry(W * 0.62, W * 0.62, (H.along ? b.hd : b.hw) * 2, 3, 1).rotateX(-Math.PI / 2) as THREE.BufferGeometry
+      roof.scale(1.08, 0.62, 1); g.push(part(roof, tile, b.x, top + W * 0.19, b.z, 0, H.along ? 0 : Math.PI / 2))
+    }
+    g.push(box(H.hw * 2, 0.1, H.hd * 2, H.down ? 0x574c3f : 0x6f5a42, H.x, H.y, H.z)) // padló
+    const cx = H.x + (H.along ? W * 0.2 : H.hw * 0.5), cz = H.z + (H.along ? H.hd * 0.5 : W * 0.2)
+    if (has(cx, top + 0.2, cz, 'roof')) g.push(box(0.6, 1.5, 0.6, 0x6e5548, cx, top + W * 0.45, cz)) // kémény
+    for (const d of H.doors) for (const s of [-1, 1]) if (has(d.x + d.nz * s * 0.95, H.y + 2.2, d.z + d.nx * s * 0.95, 'house')) g.push(box(d.nx ? 0.34 : 0.12, 2.5, d.nx ? 0.12 : 0.34, 0x4b3a2c, d.x + d.nz * s * 0.75, H.y + 1.25, d.z + d.nx * s * 0.75)) // ajtófélfa
+    return g
+  }
+  private rebuild(src: string) {
+    const T = this.w.terrain, span = this.spans.get(src)
+    if (span) { // az ép változat eltüntetése a közös hálóból
+      const a = this.solid.geometry.attributes.position as THREE.BufferAttribute; (a.array as Float32Array).fill(0, span[0] * 3, (span[0] + span[1]) * 3); a.addUpdateRange(span[0] * 3, span[1] * 3); a.needsUpdate = true; this.spans.delete(src)
+    }
+    const old = this.broken.get(src); if (old) { this.scene.remove(old); old.geometry.dispose(); this.broken.delete(src) }
+    const g = src[0] === 'h' ? this.houseGeos(T.houses[Number(src.slice(1))], Number(src.slice(1))) : T.boxes.filter(b => b.src === src).flatMap(b => this.boxGeos(b))
+    if (!g.length) return
+    const m = new THREE.Mesh(merge(g), mat); m.castShadow = m.receiveShadow = true; this.scene.add(m); this.broken.set(src, m)
+  }
+  private litter(x: number, y: number, z: number, size: number, color: number, spread: number) {
+    const o = new THREE.Object3D(), r = () => Math.random() - 0.5, X = x + r() * spread, Z = z + r() * spread, s = size * (0.5 + Math.random()), im = this.bits, gy = this.w.terrain.height(X, Z)
+    o.position.set(X, Math.min(y, gy) + s * 0.2, Z); o.rotation.set(r(), r() * 6, r()); o.scale.setScalar(s); o.updateMatrix()
+    im.setMatrixAt(this.bi, o.matrix); im.setColorAt(this.bi, new THREE.Color(color).multiplyScalar(0.75 + Math.random() * 0.4)); this.bi = (this.bi + 1) % 900; im.count = Math.min(900, Math.max(im.count, this.bi || 900)); im.instanceMatrix.needsUpdate = true; im.instanceColor!.needsUpdate = true
+  }
+  private smash(b: Break) {
+    const fx = this.fx, r = () => Math.random() - 0.5, { x, y, z } = b.pos, wood = b.kind === 'tree' || b.kind === 'crate', c = wood ? 0x6b5236 : b.kind === 'roof' ? 0x5d4437 : b.kind === 'wreck' ? 0x2a2320 : b.kind === 'sandbag' ? 0x8c7f5f : 0x93866f
+    if (b.src) this.dirty.add(b.src)
+    const near = this.cam.position.distanceTo(new THREE.Vector3(x, y, z)) < 400, sp = b.collapse ? 9 : b.n > 7 ? 2.4 : 0.8
+    for (let i = 0; i < Math.min(b.n, 60); i++) if (b.kind !== 'tree') this.litter(x, y, z, b.collapse ? 0.75 : b.n > 7 ? 0.4 : 0.18, c, sp)
+    if (near) {
+      for (let i = 0; i < Math.min(b.n * 2, 50); i++) fx.add(x + r() * sp * 0.6, y + r(), z + r() * sp * 0.6, r() * 8, 1 + Math.random() * 5, r() * 8, 1.1, 0.16, 0.12, c, 1, 13)
+      for (let i = 0; i < Math.min(3 + b.n / 2, 34); i++) fx.add(x + r() * sp, y + r() * 1.5, z + r() * sp, r() * 2.5, 0.4 + Math.random() * 1.5, r() * 2.5, 1.2 + Math.random() * (b.collapse ? 4 : 1.2), 0.5, b.collapse ? 7 : 2.2, wood ? 0x8a7a5c : 0xa89c88, 0.55)
+    }
+    if (b.collapse) this.shake = Math.max(this.shake, clamp(1.2 - this.cam.position.distanceTo(new THREE.Vector3(x, y, z)) / 50, 0, 1))
+    if (b.tree !== undefined) {
+      const t = this.w.terrain.trees[b.tree], p = this.where[b.tree], base = new THREE.Matrix4(), o = new THREE.Object3D(); p.m.getMatrixAt(p.n, base)
+      this.falling.push({ id: b.tree, t: 0, q: new THREE.Quaternion(), dx: b.dx, dz: b.dz, base })
+      o.position.set(t.x, t.y + 0.3, t.z); o.scale.set(t.r, 0.55 + Math.random() * 0.3, t.r); o.rotation.set(r() * 0.2, 0, r() * 0.2); o.updateMatrix(); this.stumps.setMatrixAt(this.si, o.matrix); this.stumps.setColorAt(this.si, col(t.kind === 1 ? 0x9a8f78 : 0x6b4f37)); this.si = (this.si + 1) % 400; this.stumps.count = Math.min(400, Math.max(this.stumps.count, this.si || 400)); this.stumps.instanceMatrix.needsUpdate = true; this.stumps.instanceColor!.needsUpdate = true
+    }
+  }
+  /** Égésnyom a talajon. */
+  private burn(p: V3) {
+    const T = this.w.terrain; if (p.y - T.height(p.x, p.z) > 2.5) return
+    const g = new THREE.CircleGeometry(1.9 + Math.random(), 14).rotateX(-Math.PI / 2), a = g.attributes.position, c = new Float32Array(a.count * 4); g.rotateY(Math.random() * 6)
+    for (let i = 0; i < a.count; i++) { const k = i ? 0.8 + Math.random() * 0.4 : 1, x = p.x + a.getX(i) * k, z = p.z + a.getZ(i) * k; a.setXYZ(i, x, T.height(x, z) + 0.06, z); c.set([0.05, 0.045, 0.04, i ? 0 : 0.95], i * 4) }
+    g.setAttribute('color', new THREE.BufferAttribute(c, 4)); g.computeBoundingSphere()
+    const old = this.scorch[this.sci]; if (old) { old.geometry.dispose(); old.geometry = g } else { const m = new THREE.Mesh(g, this.burnMat); this.scorch[this.sci] = m; this.scene.add(m) }
+    this.sci = (this.sci + 1) % 90
+  }
+  private burnMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 })
+  private updateBroken(dt: number) {
+    for (const s of this.dirty) this.rebuild(s)
+    this.dirty.clear()
+    if (!this.falling.length) return
+    const m = new THREE.Matrix4(), ax = new THREE.Vector3(), T = this.w.terrain
+    this.falling = this.falling.filter(f => {
+      f.t += dt; const t = T.trees[f.id], p = this.where[f.id], k = Math.min(1, f.t / 1.7), gone = clamp((f.t - 9) / 2, 0, 1)
+      const slope = Math.atan2(T.height(t.x + f.dx * t.h * 0.7, t.z + f.dz * t.h * 0.7) - t.y, t.h * 0.7)
+      f.q.setFromAxisAngle(ax.set(f.dz, 0, -f.dx), k * k * (1.5 - slope)); m.makeRotationFromQuaternion(f.q)
+      const b = f.base.clone().setPosition(0, 0, 0); m.multiply(b); if (gone) m.scale(ax.setScalar(Math.max(1e-3, 1 - gone)))
+      m.setPosition(t.x, t.y + 0.35, t.z); if (gone >= 1) m.makeScale(0, 0, 0)
+      p.m.setMatrixAt(p.n, m); p.m.instanceMatrix.needsUpdate = true
+      return gone < 1
+    })
   }
   private flag(p: V3) {
     const pole = new THREE.Mesh(merge([cyl(0.045, 0.06, 5.4, 6, 0xb7b0a0, 0, 2.5, 0), cyl(0.5, 0.65, 0.3, 8, 0x6d675a, 0, 0.05, 0)]), mat); pole.position.set(p.x, p.y, p.z); pole.castShadow = true
@@ -294,9 +372,10 @@ export class View {
       for (let i = 0; i < 18; i++) fx.add(x + r() * 2, y + r(), z + r() * 2, r() * 7, 2 + Math.random() * 4, r() * 7, 2 + Math.random() * 2.5, 1.6, 6.5, i % 3 ? 0x3b3630 : 0x6a5f50, 0.6)
       for (let i = 0; i < 26; i++) fx.add(x, y, z, r() * 22, 4 + Math.random() * 12, r() * 22, 1.3, 0.2, 0.12, 0x33271d, 1, 14)
       for (let i = 0; i < 44; i++) { const a = Math.random() * 6.28, s = 35 + Math.random() * 35; fx.add(x, y + 0.3, z, Math.cos(a) * s, Math.random() * 14 - 1, Math.sin(a) * s, 0.35, 0.16, 0.05, 0xffdf9a, 1, 5) } // repeszek
-      this.flash.position.set(x, y + 1, z); this.flash.intensity = 900
+      this.flash.position.set(x, y + 1, z); this.flash.intensity = 900; this.burn(e.pos)
       this.shake = Math.max(this.shake, clamp(1.4 - this.cam.position.distanceTo(new THREE.Vector3(x, y, z)) / 45, 0, 1))
-    } else if (e.t === 'slash') { if (e.who === me) this.swing = 1 }
+    } else if (e.t === 'break') this.smash(e.b)
+    else if (e.t === 'slash') { if (e.who === me) this.swing = 1 }
     else if (e.t === 'kill' && e.how !== 'switch') for (let i = 0; i < 5; i++) fx.add(e.victim.pos.x, e.victim.pos.y + 1, e.victim.pos.z, r() * 2, r() * 2, r() * 2, 0.5, 0.2, 0.9, 0x5a2a22, 0.6)
     else if (e.t === 'spawn') { const i = e.who.id; if (this.rigs[i].root.userData.role !== e.who.role) { this.scene.remove(this.rigs[i].root); this.rigs[i] = this.newRig(e.who) } this.rigs[i].fall = 0; if (e.who === me) this.eyeY = 1.65 }
   }
@@ -304,7 +383,7 @@ export class View {
   /** Kamera elhelyezése és minden mozgó tárgy frissítése. */
   update(dt: number, me: Soldier | null, ads: boolean, menuT: number) {
     const w = this.w, T = w.terrain, cam = this.cam
-    this.time.value += dt
+    this.time.value += dt; this.updateBroken(dt)
     const drone: Drone | null = me?.alive ? me.drone : null
     if (!drone && this.rest) { this.rest = false; this.grassAt.x = 1e9 }
     this.daylight(drone)

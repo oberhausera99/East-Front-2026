@@ -4,8 +4,8 @@ import { clamp, dist, dist2, lerp, smooth, type V3 } from './terrain.ts'
 import { nadeStep, throwVel, type How, dirOf, eye, eyeH, hitBody, type Ev, type Soldier, type World } from './sim.ts'
 
 export const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
-const TOOL: Record<How, string> = { knife: 'kés', pistol: 'pisztoly', mg: 'géppuska', grenade: 'kézigránát', drone: 'drón', switch: '' }
-const BY: Record<How, string> = { knife: 'megkéselt', pistol: 'pisztollyal lőtt le', mg: 'géppuskával lőtt le', grenade: 'kézigránáttal ölt meg', drone: 'drónnal ölt meg', switch: '' }
+const TOOL: Record<How, string> = { knife: 'kés', pistol: 'pisztoly', mg: 'géppuska', grenade: 'kézigránát', drone: 'drón', collapse: 'ráomlott ház', switch: '' }
+const BY: Record<How, string> = { knife: 'megkéselt', pistol: 'pisztollyal lőtt le', mg: 'géppuskával lőtt le', grenade: 'kézigránáttal ölt meg', drone: 'drónnal ölt meg', collapse: 'rád omlasztotta a házat', switch: '' }
 
 export class Hud {
   w!: World; me!: Soldier

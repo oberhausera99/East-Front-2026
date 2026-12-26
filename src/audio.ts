@@ -46,6 +46,11 @@ export class Sound {
   event(e: Ev, me: Soldier | null, ear: V3, yaw: number) {
     if (!this.ctx) return
     if (e.t === 'slash') { const a = this.at(e.who.pos, ear, yaw, 5); this.burst(a.v * 0.25, a.pan, 2600, 0.14, 'bandpass'); return }
+    if (e.t === 'break') {
+      const big = e.b.collapse ? 3 : e.b.kind === 'tree' ? 1.3 : e.b.n > 7 ? 1 : 0.35, a = this.at(e.b.pos, ear, yaw, 18 * big)
+      if (a.v > 0.02) this.burst(Math.min(1.2, a.v * 0.6 * Math.max(0.6, big)), a.pan, e.b.kind === 'tree' || e.b.kind === 'crate' ? 700 : 420, 0.3 + big * 0.5, 'lowpass', Math.min(1, a.d / 340) + 0.05)
+      return
+    }
     if (e.t === 'throw') { const a = this.at(e.who.pos, ear, yaw, 7); this.burst(a.v * 0.2, a.pan, 1400, 0.18, 'bandpass'); return }
     if (e.t === 'bounce') { const a = this.at(e.pos, ear, yaw, 9); this.burst(a.v * 0.35, a.pan, 1900, 0.06); return }
     if (e.t === 'shot' && e.who.weapon === 2) { const a = this.at(e.from, ear, yaw, 26); this.burst(a.v * 0.42, a.pan, 4200 / (1 + a.d / 100), 0.09, 'lowpass', Math.min(0.6, a.d / 340)) }

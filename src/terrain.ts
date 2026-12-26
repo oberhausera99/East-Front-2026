@@ -1,4 +1,4 @@
-import { C } from './config.ts'
+import { BREAK, C } from './config.ts'
 
 export type V3 = { x: number; y: number; z: number }
 export const v3 = (x = 0, y = 0, z = 0): V3 => ({ x, y, z })
@@ -18,11 +18,14 @@ export function rng(seed: number) {
   }
 }
 
-export type Tree = { x: number; y: number; z: number; r: number; h: number; cr: number; c0: number; kind: 0 | 1 | 2; rot: number }
+export type Tree = { x: number; y: number; z: number; r: number; h: number; cr: number; c0: number; kind: 0 | 1 | 2; rot: number; hp: number }
 export type BoxKind = 'house' | 'ceiling' | 'roof' | 'crate' | 'wall' | 'sandbag' | 'wreck'
-export type Box = { x: number; z: number; y0: number; y1: number; hw: number; hd: number; kind: BoxKind }
+export type Box = { x: number; z: number; y0: number; y1: number; hw: number; hd: number; kind: BoxKind; src?: string; seg?: number; hp?: number }
+/** Egy rombolás következménye: src melyik tárgyat kell újrarajzolni (h: ház, b: önálló doboz), tree: kidőlt fa. */
+export type Break = { pos: V3; kind: BoxKind | 'tree'; n: number; src?: string; tree?: number; dx: number; dz: number; collapse?: House }
+export type Hit = { t: number; clear: number; box?: Box; tree?: number }
 /** Bejárható ház: falak ajtó- és ablaknyílásokkal, födém, tető. A doors pontok az ajtók közepe. */
-export type House = { x: number; z: number; y: number; h: number; hw: number; hd: number; along: boolean; parts: Box[]; doors: { x: number; z: number; nx: number; nz: number }[] }
+export type House = { x: number; z: number; y: number; h: number; hw: number; hd: number; along: boolean; parts: Box[]; doors: { x: number; z: number; nx: number; nz: number }[]; solid: number; down?: boolean }
 export type Post = { x: number; y: number; z: number; team: 0 | 1 }
 
 const CELL = 4, HASH = 8
@@ -68,6 +71,7 @@ export class Terrain {
     }
     this.build(r)
     this.plant(r)
+    this.boxes.forEach((b, i) => { b.src = 'b' + i }); this.houses.forEach((H, i) => { for (const b of H.parts) b.src = 'h' + i; H.solid = this.solid(H) })
     this.stamp = new Int32Array(this.trees.length)
   }
 
@@ -119,7 +123,7 @@ export class Terrain {
       const k = j * NX + i; this.h[k] = lerp(y, this.h[k], smooth(4.2, R, Math.max(dx, dz)))
     } }
     const along = hd > hw, L = along ? hd : hw, W = along ? hw : hd, t = 0.14
-    const H: House = { x, z, y, h, hw, hd, along, parts: [], doors: [] }
+    const H: House = { x, z, y, h, hw, hd, along, parts: [], doors: [], solid: 0 }
     // helyi tengelyek: l a hosszanti, w a keresztirány
     const add = (l0: number, l1: number, w0: number, w1: number, y0: number, y1: number, kind: BoxKind = 'house') => {
       const l = ((l0 + l1) / 2) * flip, w = ((w0 + w1) / 2) * flip, a = (l1 - l0) / 2, b = (w1 - w0) / 2
@@ -137,7 +141,8 @@ export class Terrain {
       H.doors.push(along ? { x: x + s * W, z, nx: s, nz: 0 } : { x, z: z + s * W, nx: 0, nz: s })
     }
     add(-L - t, L + t, -W - t, W + t, h, h + 0.15, 'ceiling')
-    for (const [a, b, k] of [[0, 0.18, 0.46], [0.18, 0.36, 0.28], [0.36, 0.54, 0.1]]) add(-L - 0.4, L + 0.4, -W * 2 * k, W * 2 * k, h + 0.15 + a * W * 2, h + 0.15 + b * W * 2, 'roof')
+    const SEG = 6, sl = (L * 2 + 0.8) / SEG
+    for (let i = 0; i < SEG; i++) for (const [a, b, k] of [[0, 0.18, 0.46], [0.18, 0.36, 0.28], [0.36, 0.54, 0.1]]) { add(-L - 0.4 + i * sl, -L - 0.4 + (i + 1) * sl, -W * 2 * k, W * 2 * k, h + 0.15 + a * W * 2, h + 0.15 + b * W * 2, 'roof'); H.parts[H.parts.length - 1].seg = i }
     add(-L + 0.4, -L + 1.7, -W + 0.4, -W + 1.2, 0, 0.9, 'crate'); add(L - 1.3, L - 0.4, W - 1.6, W - 0.4, 0, 0.75, 'crate')
     this.houses.push(H)
   }
@@ -187,7 +192,7 @@ export class Terrain {
       if (!this.free(X, Z, 3)) continue
       const kind = m > 0.35 || r() < 0.05 ? 2 : this.noise(X / 70, Z / 70, 60) + (r() - 0.5) * 0.7 > 0 ? 0 : 1
       const h = kind === 0 ? 9 + r() * 6 : kind === 1 ? 7 + r() * 4 : 4 + r() * 3
-      const t: Tree = { x: X, z: Z, y: this.height(X, Z) - 0.2, r: 0.16 + h * 0.013, h, cr: kind === 0 ? h * 0.19 : kind === 1 ? h * 0.25 : 0, c0: h * (kind === 0 ? 0.22 : 0.36), kind: kind as 0 | 1 | 2, rot: r() * 6.28 }
+      const t: Tree = { x: X, z: Z, y: this.height(X, Z) - 0.2, r: 0.16 + h * 0.013, h, cr: kind === 0 ? h * 0.19 : kind === 1 ? h * 0.25 : 0, c0: h * (kind === 0 ? 0.22 : 0.36), kind: kind as 0 | 1 | 2, rot: r() * 6.28, hp: 14 + (0.16 + h * 0.013) * 60 }
       const id = this.trees.push(t) - 1, R = Math.max(t.r, t.cr)
       for (let j = Math.floor((Z - R) / HASH); j <= Math.floor((Z + R) / HASH); j++)
         for (let i = Math.floor((X - R) / HASH); i <= Math.floor((X + R) / HASH); i++) {
@@ -224,21 +229,21 @@ export class Terrain {
    * Sugárkövetés. Visszaadja az első szilárd találat távolságát (max, ha nincs),
    * és hogy mennyi látszik át a lombokon (1 = tiszta, 0 = semmi).
    */
-  ray(o: V3, d: V3, max: number): { t: number; clear: number } {
-    let best = max, clear = 1
+  ray(o: V3, d: V3, max: number): Hit {
+    let best = max, clear = 1, box: Box | undefined, tree: number | undefined
     for (const b of this.boxes) {
       const t = rayBox(o, d, b)
-      if (t >= 0 && t < best) best = t
+      if (t >= 0 && t < best) { best = t; box = b }
     }
     for (const h of this.houses) {
       const t = rayBox(o, d, { x: h.x, z: h.z, hw: h.hw + 0.8, hd: h.hd + 0.8, y0: h.y - 1, y1: h.y + h.h + 7, kind: 'house' })
       if (t < 0 || t >= best) continue
-      for (const b of h.parts) { const q = rayBox(o, d, b); if (q >= 0 && q < best) best = q }
+      for (const b of h.parts) { const q = rayBox(o, d, b); if (q >= 0 && q < best) { best = q; box = b } }
     }
     // domborzat
     for (let t = 0.4; t < best;) {
       const y = o.y + d.y * t, gap = y - this.height(o.x + d.x * t, o.z + d.z * t)
-      if (gap < 0) { best = t; break }
+      if (gap < 0) { best = t; box = undefined; break }
       if (y > 75 && d.y >= 0) break
       t += clamp(gap * 0.7, 0.5, 9)
     }
@@ -253,7 +258,7 @@ export class Terrain {
         const s = hor > 1e-5 ? (px * d.x + pz * d.z) / (hor * hor) : 0
         if (s < 0 || s > best) continue
         const off = Math.hypot(px - d.x * s, pz - d.z * s), y = o.y + d.y * s - t.y
-        if (off < t.r && y < t.h * 0.9 && y > 0) best = Math.min(best, Math.max(0, s - t.r))
+        if (off < t.r && y < t.h * 0.9 && y > 0) { const q = Math.max(0, s - t.r); if (q < best) { best = q; box = undefined; tree = id } }
         else if (t.cr && off < t.cr * 0.85 && y > t.c0 && y < t.h) clear *= 0.4
       }
     }
@@ -265,7 +270,7 @@ export class Terrain {
       if (Math.min(ti, tj) > best) break
       if (ti < tj) { i += si; ti += HASH / Math.abs(d.x) } else { j += sj; tj += HASH / Math.abs(d.z) }
     }
-    return { t: best, clear }
+    return { t: best, clear, box, tree }
   }
   /** 0..1: mennyire lát el `a` pontból `b` pontba. */
   sight(a: V3, b: V3) {
@@ -299,12 +304,107 @@ export class Terrain {
       if (ox > 0 && oz > 0) { if (ox < oz) p.x += dx < 0 ? -ox : ox; else p.z += dz < 0 ? -oz : oz }
     }
   }
+  // ---- rombolás ----
+  private chips = new Map<string, number>()
+  /** Tartófalak hossza derékmagasságban: ebből látszik, mikor dől össze a ház. */
+  private solid(H: House) { let n = 0; for (const b of H.parts) if (b.kind === 'house' && b.y0 < H.y + 1.6 && b.y1 > H.y + 1.6) n += Math.max(b.hw, b.hd) * 2; return n }
+  private group(src: string) { return src[0] === 'h' ? this.houses[Number(src.slice(1))].parts : this.boxes }
+  /** Tégla alakú lyukak kivágása egy dobozból; a maradék kisebb dobozokra esik szét. */
+  private carve(list: Box[], b: Box, holes: number[][]): boolean {
+    let ps = [b]
+    for (const h of holes) ps = ps.flatMap(p => cut(p, h))
+    if (ps.length === 1 && ps[0] === b) return false
+    const g = this.height(b.x, b.z)
+    ps = ps.filter(p => p.y1 - p.y0 > (b.kind === 'ceiling' ? 0.1 : 0.2) && Math.max(p.hw, p.hd) > 0.12 && Math.min(p.hw, p.hd) > 0.05 && !(p.y0 < g && p.y1 < g + 0.4))
+    list.splice(list.indexOf(b), 1, ...ps)
+    return true
+  }
+  /** Ami már semmin sem áll, az leesik; a meggyengült ház összedől. */
+  private settle(src: string, rand: () => number): Break[] {
+    const list = this.group(src), own = list.filter(b => b.src === src), out: Break[] = [], seen = new Set<Box>(), H = src[0] === 'h' ? this.houses[Number(src.slice(1))] : null
+    const todo = own.filter(b => b.y0 <= this.height(b.x, b.z) + 0.1); for (const b of todo) seen.add(b)
+    while (todo.length) { const a = todo.pop()!; for (const b of own) if (!seen.has(b) && touch(a, b)) { seen.add(b); todo.push(b) } }
+    const drop = (b: Box) => { const i = list.indexOf(b); if (i >= 0) list.splice(i, 1); out.push({ pos: v3(b.x, (b.y0 + b.y1) / 2, b.z), kind: b.kind, n: 5, src, dx: 0, dz: 0 }) }
+    for (const b of own) if (!seen.has(b)) drop(b)
+    if (H && !H.down && this.solid(H) < H.solid * BREAK.collapse) {
+      H.down = true
+      for (const b of [...H.parts]) { if (b.kind !== 'house' || b.y0 > H.y + 0.4) drop(b); else b.y1 = Math.min(b.y1, H.y + 0.5 + rand() * 0.6) }
+      out.push({ pos: v3(H.x, H.y + 1, H.z), kind: 'house', n: 60, src, dx: 0, dz: 0, collapse: H })
+    }
+    return out
+  }
+  private fell(id: number, dx: number, dz: number): Break {
+    const t = this.trees[id], R = Math.max(t.r, t.cr), l = Math.hypot(dx, dz) || 1
+    for (let j = Math.floor((t.z - R) / HASH); j <= Math.floor((t.z + R) / HASH); j++) for (let i = Math.floor((t.x - R) / HASH); i <= Math.floor((t.x + R) / HASH); i++) { const k = i * 10007 + j, a = this.hash.get(k); if (a) this.hash.set(k, a.filter(q => q !== id)) }
+    t.hp = 0
+    return { pos: v3(t.x, t.y + 0.8, t.z), kind: 'tree', n: 6, tree: id, dx: dx / l, dz: dz / l }
+  }
+  /** Robbanás hatása a tereptárgyakra. */
+  blast(at: V3, P: { R: number; tree: number; metal: number }, rand: () => number): Break[] {
+    const out: Break[] = [], R = P.R
+    for (const list of [this.boxes, ...this.houses.filter(h => Math.abs(h.x - at.x) < h.hw + R + 1 && Math.abs(h.z - at.z) < h.hd + R + 1).map(h => h.parts)]) {
+      const hit = new Set<string>()
+      for (const b of [...list]) {
+        const dx = Math.max(0, Math.abs(at.x - b.x) - b.hw), dz = Math.max(0, Math.abs(at.z - b.z) - b.hd), dy = Math.max(0, b.y0 - at.y, at.y - b.y1), d = Math.hypot(dx, dy, dz)
+        if (!b.src || d >= R + (b.kind === 'wreck' ? 0.8 : 0) || !list.includes(b)) continue
+        const pos = v3(clamp(at.x, b.x - b.hw, b.x + b.hw), clamp(at.y, b.y0, b.y1), clamp(at.z, b.z - b.hd, b.z + b.hd)); let n = 9
+        if (b.kind === 'crate') list.splice(list.indexOf(b), 1)
+        else if (b.kind === 'roof') { if (d > R * 0.7) continue; for (const q of list.filter(q => q.kind === 'roof' && q.seg === b.seg)) list.splice(list.indexOf(q), 1) }
+        else if (b.kind === 'wreck') { if (b.hp === 0) continue; b.hp = Math.max(0, (b.hp ?? 3) - P.metal); if (b.hp < 0.01) { b.hp = 0; b.y1 -= 1; n = 25 } else n = 4 }
+        else {
+          const thin = b.kind === 'ceiling' ? dy : b.hw < b.hd ? dx : dz, e = Math.sqrt(R * R - thin * thin) * (0.88 + rand() * 0.24)
+          const holes = [[e, e * 0.5], [e * 0.78, e * 0.78], [e * 0.5, e]].map(([u, v]) => b.kind === 'ceiling' ? [at.x - u, at.x + u, -1e3, 1e3, at.z - v, at.z + v]
+            : b.hw < b.hd ? [-1e4, 1e4, at.y - v, b.kind === 'sandbag' ? 1e3 : at.y + v, at.z - u, at.z + u] : [at.x - u, at.x + u, at.y - v, b.kind === 'sandbag' ? 1e3 : at.y + v, -1e4, 1e4])
+          if (!this.carve(list, b, holes)) continue
+        }
+        hit.add(b.src); out.push({ pos, kind: b.kind, n, src: b.src, dx: 0, dz: 0 })
+      }
+      for (const s of hit) out.push(...this.settle(s, rand))
+    }
+    const seen = new Set<number>()
+    for (const ox of [-P.tree, 0, P.tree]) for (const oz of [-P.tree, 0, P.tree]) for (const id of this.treesNear(at.x + ox, at.z + oz)) {
+      if (seen.has(id)) continue; seen.add(id)
+      const t = this.trees[id], dx = t.x - at.x, dz = t.z - at.z
+      if (Math.hypot(dx, dz) < P.tree && at.y < t.y + t.h * 0.8 + 1) out.push(this.fell(id, dx, dz))
+    }
+    return out
+  }
+  /** Egy lövedék (vagy szúrás) becsapódása: sok találat ugyanott lyukat üt, kidönti a fát, széttöri a ládát. */
+  chip(at: V3, d: V3, hit: Hit, power: number, rand: () => number): Break[] {
+    if (hit.tree !== undefined) { const t = this.trees[hit.tree]; return (t.hp -= power) <= 0 ? [this.fell(hit.tree, d.x, d.z)] : [] }
+    const b = hit.box; if (!b?.src || b.kind === 'wreck') return []
+    const whole = b.kind === 'crate' || b.kind === 'roof', k = b.src + (whole ? `${b.kind}${b.seg ?? b.x}` : `${Math.round(at.x * 2)},${Math.round(at.y * 2)},${Math.round(at.z * 2)}`), n = (this.chips.get(k) ?? 0) + power
+    if (n < BREAK.tough[b.kind]) { this.chips.set(k, n); return [] }
+    this.chips.delete(k)
+    const list = this.group(b.src), e = 0.36
+    if (whole) { for (const q of list.filter(q => q === b || (b.kind === 'roof' && q.kind === 'roof' && q.seg === b.seg))) list.splice(list.indexOf(q), 1) }
+    else if (!this.carve(list, b, [b.kind === 'ceiling' ? [at.x - e, at.x + e, -1e3, 1e3, at.z - e, at.z + e] : b.hw < b.hd ? [-1e4, 1e4, at.y - e, b.kind === 'sandbag' ? 1e3 : at.y + e, at.z - e, at.z + e] : [at.x - e, at.x + e, at.y - e, b.kind === 'sandbag' ? 1e3 : at.y + e, -1e4, 1e4]])) return []
+    return [{ pos: { ...at }, kind: b.kind, n: whole ? 8 : 3, src: b.src, dx: d.x, dz: d.z }, ...this.settle(b.src, rand)]
+  }
+
   /** A talaj vagy a doboz teteje, amin állni lehet. */
   floor(p: V3) {
     let y = this.height(p.x, p.z)
     for (const b of this.boxesNear(p)) if (p.y >= b.y1 - 0.3 && Math.abs(p.x - b.x) < b.hw + 0.2 && Math.abs(p.z - b.z) < b.hd + 0.2) y = Math.max(y, b.y1)
     return y
   }
+}
+
+/** Doboz mínusz lyuk (x0,x1,y0,y1,z0,z1): előbb a két oldala marad meg teljes magasságban, aztán az alja és a teteje. */
+function cut(b: Box, h: number[]): Box[] {
+  const r = [b.x - b.hw, b.x + b.hw, b.y0, b.y1, b.z - b.hd, b.z + b.hd], out: Box[] = []
+  for (let a = 0; a < 6; a += 2) if (h[a] >= r[a + 1] - 1e-6 || h[a + 1] <= r[a] + 1e-6) return [b]
+  const put = (q: number[]) => out.push({ ...b, x: (q[0] + q[1]) / 2, hw: (q[1] - q[0]) / 2, y0: q[2], y1: q[3], z: (q[4] + q[5]) / 2, hd: (q[5] - q[4]) / 2 })
+  for (const a of [0, 4, 2]) {
+    if (h[a] > r[a]) { const q = [...r]; q[a + 1] = h[a]; put(q); r[a] = h[a] }
+    if (h[a + 1] < r[a + 1]) { const q = [...r]; q[a] = h[a + 1]; put(q); r[a + 1] = h[a + 1] }
+  }
+  return out
+}
+/** Lappal (nem csak éllel) érintkeznek-e. */
+function touch(a: Box, b: Box) {
+  const o = [a.hw + b.hw - Math.abs(a.x - b.x), a.hd + b.hd - Math.abs(a.z - b.z), Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0)]
+  return o.every(v => v > -0.05) && o.filter(v => v > 0.05).length >= 2
 }
 
 function rayBox(o: V3, d: V3, b: Box) {
