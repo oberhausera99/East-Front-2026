@@ -1,0 +1,21 @@
+// Az asztali ablak ellenőrzése: Ctrl-guggolás, Ctrl+W, visszarúgás, nevek. Használat: xvfb-run -a node test/desktop.cjs <mappa> [program]
+const { _electron } = require('playwright'), path = require('path'), out = process.argv[2] || '.', exe = process.argv[3]
+;(async () => {
+  const flags = ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']
+  const app = await _electron.launch(exe ? { executablePath: exe, args: flags } : { executablePath: require(path.resolve(__dirname, '../node_modules/electron')), args: [path.resolve(__dirname, '..'), ...flags] })
+  const p = await app.firstWindow(), errs = []; p.on('pageerror', e => errs.push(e.message))
+  await p.waitForSelector('#go'); await p.waitForTimeout(1500); await p.screenshot({ path: path.join(out, 'e-menu.png') })
+  await p.click('#go'); await p.waitForFunction(() => window.halalzona.me, null, { timeout: 40000 }); await p.waitForTimeout(1500)
+  const kick = async () => { await p.evaluate(() => { halalzona.input.pitch = 0; halalzona.me.ammo = 100 }); await p.mouse.down(); await p.waitForFunction(() => halalzona.me.ammo <= 90, null, { timeout: 20000 }); const r = await p.evaluate(() => halalzona.input.pitch / (100 - halalzona.me.ammo)); await p.mouse.up(); await p.waitForTimeout(300); return +r.toFixed(4) }
+  const stand = await kick()
+  await p.keyboard.down('Control'); await p.waitForTimeout(500); const held = await p.evaluate(() => halalzona.me.stance), crouch = await kick()
+  await p.keyboard.press('w'); await p.keyboard.press('r'); await p.waitForTimeout(400) // Ctrl+W és Ctrl+R nem zárhat be semmit
+  const alive = await p.evaluate(() => !!halalzona.me); await p.keyboard.up('Control'); await p.waitForTimeout(500); const released = await p.evaluate(() => halalzona.me.stance)
+  // három társ és egy ellenség elénk
+  await p.evaluate(() => { const g = halalzona, w = g.world, me = g.me, h = w.terrain.boxes.find(b => b.kind === 'house' && b.z < -620); me.hp = 1e6; Object.assign(me.pos, { x: h.x + 9, z: h.z - 14 }); g.input.yaw = Math.PI; g.input.pitch = -.03
+    const put = (q, x, z, st) => { q.brain.think = () => ({ mx: 0, mz: 0, up: 0, yaw: 0.4, pitch: 0, stance: st }); q.alive = true; q.hp = 1e6; q.role = 'op'; q.mode = 'foot'; if (q.team !== me.team) q.role = 'inf'; Object.assign(q.pos, { x: me.pos.x + x, z: me.pos.z + z }) }
+    const f = w.soldiers.filter(q => q !== me && q.team === me.team), e = w.soldiers.find(q => q.team !== me.team && q.role === 'inf'); put(f[4], 3, 9, 0); put(f[5], -3, 12, 1); put(f[6], 7, 45, 0); put(e, 0, 7, 0); g.e = e })
+  await p.waitForTimeout(1500); await p.evaluate(() => { const g = halalzona, e = g.e.pos, m = g.me.pos; g.input.yaw = Math.atan2(m.x - e.x, m.z - e.z); g.input.pitch = Math.atan2(e.y + 1.2 - m.y - 1.65, Math.hypot(e.x - m.x, e.z - m.z)) }); await p.waitForTimeout(500)
+  await p.screenshot({ path: path.join(out, 'e-names.png') })
+  console.log({ locked: await p.evaluate(() => halalzona.input.locked), stand, crouch, held, released, alive, errs }); await app.close()
+})().catch(e => { console.error(e); process.exit(1) })

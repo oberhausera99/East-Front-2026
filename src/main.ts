@@ -1,3 +1,13 @@
+import '@fontsource/saira/latin-500.css'
+import '@fontsource/saira/latin-ext-500.css'
+import '@fontsource/saira/latin-600.css'
+import '@fontsource/saira/latin-ext-600.css'
+import '@fontsource/saira-condensed/latin-600.css'
+import '@fontsource/saira-condensed/latin-ext-600.css'
+import '@fontsource/saira-condensed/latin-700.css'
+import '@fontsource/saira-condensed/latin-ext-700.css'
+import '@fontsource/saira-condensed/latin-800.css'
+import '@fontsource/saira-condensed/latin-ext-800.css'
 import './style.css'
 import * as THREE from 'three'
 import { C, TEAM, type Team } from './config.ts'
@@ -26,6 +36,12 @@ function resize() {
 }
 addEventListener('resize', resize)
 
+// Az asztali ablakban a Ctrl is használható; böngészőben a Ctrl+W bezárná a lapot.
+const desktop = navigator.userAgent.includes('Electron')
+input.ctrl = desktop
+$('quit').hidden = !desktop
+$('quit').addEventListener('click', () => window.close())
+
 // ---- menü ----
 for (const id of ['team', 'role', 'diff'] as const) $(id).addEventListener('click', e => {
   const b = (e.target as HTMLElement).closest('button'); if (!b) return
@@ -33,9 +49,9 @@ for (const id of ['team', 'role', 'diff'] as const) $(id).addEventListener('clic
   const v = b.dataset.v!
   if (id === 'team') pick.team = Number(v) as Team; else if (id === 'role') pick.role = v as Role; else pick.diff = Number(v)
 })
-$('keys').innerHTML = [['', 'Gyalogos'], ['WASD, egér', 'mozgás, nézelődés'], ['Bal / jobb gomb', 'lövés / célzás'], ['Shift', 'futás'], ['C / X', 'guggolás / hasalás'], ['Szóköz', 'ugrás, felállás'], ['E nyomva', 'zászló kitűzése vagy levétele'], ['R', 'tárazás'],
-  ['', 'Drónkezelő'], ['F', 'drón indítása, kilépés gyalogos módba'], ['W, egér', 'repülés arra, amerre nézel'], ['Szóköz / C', 'emelkedés / süllyedés'], ['Shift', 'turbó, jobban meríti az akkut'], ['Bal gomb', 'robbantás'],
-  ['', 'Általános'], ['M / Tab', 'térkép / eredmények'], ['N', 'hang ki és be'], ['Esc', 'szünet']].map(([a, b]) => (a ? `<b>${a}</b><span>${b}</span>` : `<h3>${b}</h3>`)).join('')
+$('keys').innerHTML = [['', 'Gyalogos'], ['WASD, egér', 'mozgás, nézelődés'], ['Bal / jobb gomb', 'lövés / célzás'], ['Shift', 'futás'], [desktop ? 'Ctrl nyomva' : 'C', 'guggolás, kisebb visszarúgással'], ['X', 'hasalás, a legkisebb visszarúgással'], ['Szóköz', 'ugrás, felállás'], ['E nyomva', 'zászló kitűzése vagy levétele'], ['R', 'tárazás'],
+  ['', 'Drónkezelő'], ['F', 'drón indítása, kilépés gyalogos módba'], ['W, egér', 'repülés arra, amerre nézel'], [desktop ? 'Szóköz / Ctrl' : 'Szóköz / C', 'emelkedés / süllyedés'], ['Shift', 'turbó, jobban meríti az akkut'], ['Bal gomb', 'robbantás'],
+  ['', 'Általános'], ['M / Tab', 'térkép / eredmények'], ['N', 'hang ki és be'], ['Esc', 'szünet'], ...(desktop ? [['F11', 'teljes képernyő']] : [])].map(([a, b]) => (a ? `<b>${a}</b><span>${b}</span>` : `<h3>${b}</h3>`)).join('')
 if (matchMedia('(pointer: coarse)').matches) { input.setupTouch($('touch')); document.body.classList.add('touch') }
 
 $('go').addEventListener('click', () => {
@@ -98,7 +114,7 @@ function frame(now: number) {
     for (const e of world.events) {
       view.event(e, me)
       if (me) { sound.event(e, me, ear, yaw); hud.event(e) }
-      if (e.t === 'shot' && e.who === me) { const k = [0.0085, 0.006, 0.0032][me.stance] * (input.cmd().ads ? 0.75 : 1); input.pitch += k; input.yaw += (Math.random() - 0.5) * k * 1.5 }
+      if (e.t === 'shot' && e.who === me) { const k = C.recoil[me.stance] * (input.cmd().ads ? 0.75 : 1); input.pitch += k; input.yaw += (Math.random() - 0.5) * k * 1.5 }
     }
     world.events.length = 0
     view.update(dt, me, !!me && !!cmds.get(me.id)?.ads, menuT)

@@ -5,8 +5,6 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>Halálzóna</title>
 <meta name="claude:search" content="Browser 3D first-person war game in Hungarian with bots. The player picks the blue or red team and plays as infantry sneaking through a drone-patrolled kill zone, or as an FPV drone operator hunting infiltrators. Capture-the-flag style goal: raise five flags in the enemy rear. Low-poly autumn battlefield with forests, marshes, hills and trenches.">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@500;600;700;800&family=Saira:wght@400;500;600&display=swap">
 </head>
 <body>
 <canvas id="gl"></canvas>
@@ -42,6 +40,7 @@
     <fieldset><legend>Ellenfél</legend><div class="opts three" id="diff">
       <button data-v="0.65" aria-pressed="false"><strong>Könnyű</strong></button><button data-v="1" aria-pressed="true"><strong>Közepes</strong></button><button data-v="1.45" aria-pressed="false"><strong>Nehéz</strong></button></div></fieldset>
     <button id="go">Bevetés</button>
+    <button id="quit" hidden>Kilépés</button>
     <details><summary>Irányítás</summary><div id="keys"></div></details>
   </div>
 </main>

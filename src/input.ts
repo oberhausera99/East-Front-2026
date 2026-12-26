@@ -6,7 +6,7 @@ export class Input {
   keys = new Set<string>(); yaw = 0; pitch = 0
   fire = false; ads = false; stance: 0 | 1 | 2 = 0
   locked = false; free = false; touch = false; active = false
-  sens = 1; flying = false
+  ctrl = false; sens = 1; flying = false
   onKey: (code: string) => void = () => {}
   onLost: () => void = () => {}
   private el: HTMLElement; private stick = { id: -1, x: 0, y: 0 }; private look = { id: -1, x: 0, y: 0 }; private held = new Set<string>()
@@ -16,6 +16,7 @@ export class Input {
     addEventListener('keydown', e => {
       if (!this.active) return
       if (['Tab', 'Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault()
+      if (this.ctrl && e.ctrlKey) e.preventDefault()
       if (!e.repeat) { this.press(e.code); this.onKey(e.code) }
       this.keys.add(e.code)
     })
@@ -36,6 +37,7 @@ export class Input {
   }
   private press(c: string) {
     if (this.flying) return
+    if (this.ctrl && c.startsWith('Control')) this.stance = 0 // felengedve feláll
     if (c === 'KeyC') this.stance = this.stance === 1 ? 0 : 1
     if (c === 'KeyX') this.stance = this.stance === 2 ? 0 : 2
     if (c === 'Space' && this.stance) { this.stance = this.stance === 2 ? 1 : 0 }
@@ -47,11 +49,11 @@ export class Input {
   release() { this.active = false; this.clear(); if (document.pointerLockElement) document.exitPointerLock() }
 
   cmd(): Cmd {
-    const k = (...c: string[]) => c.some(q => this.keys.has(q) || this.held.has(q)), c = emptyCmd(), s = this.stick
+    const k = (...c: string[]) => c.some(q => this.keys.has(q) || this.held.has(q)), c = emptyCmd(), s = this.stick, low = this.ctrl && k('ControlLeft', 'ControlRight')
     c.mz = clamp((k('KeyW', 'ArrowUp') ? 1 : 0) - (k('KeyS', 'ArrowDown') ? 1 : 0) - s.y, -1, 1); c.mx = clamp((k('KeyD') ? 1 : 0) - (k('KeyA') ? 1 : 0) + s.x, -1, 1)
-    c.up = (k('Space') ? 1 : 0) - (k('KeyC') ? 1 : 0)
+    c.up = (k('Space') ? 1 : 0) - (k('KeyC') || low ? 1 : 0)
     c.sprint = k('ShiftLeft', 'ShiftRight') || (s.id >= 0 && s.y < -0.92); c.jump = k('Space') && !this.stance; c.use = k('KeyE'); c.reload = k('KeyR'); c.drone = k('KeyF')
-    c.fire = this.fire || k('Fire'); c.ads = this.ads || k('Ads'); c.stance = this.stance; c.yaw = this.yaw; c.pitch = this.pitch
+    c.fire = this.fire || k('Fire'); c.ads = this.ads || k('Ads'); c.stance = low ? 1 : this.stance; c.yaw = this.yaw; c.pitch = this.pitch
     return c
   }
 

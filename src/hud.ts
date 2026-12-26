@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { C, TEAM, side, type Team } from './config.ts'
 import { clamp, dist, dist2, lerp, smooth, type V3 } from './terrain.ts'
-import { eyeH, type Ev, type Soldier, type World } from './sim.ts'
+import { dirOf, eye, eyeH, hitBody, type Ev, type Soldier, type World } from './sim.ts'
 
 export const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 const AX = 'aáeéioóuúöőüű'
@@ -66,7 +66,7 @@ export class Hud {
     return c
   }
   /** Térkép rajzolása adott középponttal és méretaránnyal (képpont / méter). */
-  private drawMap(g: CanvasRenderingContext2D, W: number, H: number, cx: number, cz: number, k: number, u: number) {
+  private drawMap(g: CanvasRenderingContext2D, W: number, H: number, cx: number, cz: number, k: number, u: number, names = false) {
     const w = this.w, me = this.me, s = side(me.team), X = (p: V3) => (p.x * s - cx) * k + W / 2, Y = (p: V3) => (p.z * s - cz) * k + H / 2
     g.fillStyle = '#2a2d22'; g.fillRect(0, 0, W, H)
     g.drawImage(this.base!, (-C.halfW - cx) * k + W / 2, (-C.zone - C.safe - cz) * k + H / 2, C.halfW * 2 * k, (C.zone + C.safe) * 2 * k)
@@ -81,7 +81,7 @@ export class Hud {
     }
     for (const q of w.soldiers) {
       if (!q.alive || q === me) continue
-      if (q.team === me.team) dot(q.pos, 3, TEAM[q.team].css); else if (this.known(q, 1.5)) dot(q.pos, 4, TEAM[q.team].css)
+      if (q.team === me.team) { dot(q.pos, 3, TEAM[q.team].css); if (names) { g.font = `600 ${12 * u}px "Saira Condensed",sans-serif`; g.textAlign = 'left'; g.lineWidth = 3 * u; g.strokeStyle = '#14160f'; g.strokeText(q.name, X(q.pos) + 6 * u, Y(q.pos) + 4 * u); g.fillText(q.name, X(q.pos) + 6 * u, Y(q.pos) + 4 * u) } } else if (this.known(q, 1.5)) dot(q.pos, 4, TEAM[q.team].css)
     }
     for (const d of w.drones) {
       if (d.team !== me.team && dist2(d.pos, me.pos) > 110) continue
@@ -98,7 +98,7 @@ export class Hud {
   bigMap() {
     const c = $<HTMLCanvasElement>('mapC'), h = Math.min(innerHeight * 0.94, innerWidth * 0.96 * 2.125), d = Math.min(2, devicePixelRatio || 1)
     c.width = (h / 2.125) * d; c.height = h * d; c.style.height = h + 'px'
-    const k = c.height / ((C.zone + C.safe) * 2), g = c.getContext('2d')!; this.drawMap(g, c.width, c.height, 0, 0, k, d * 1.15)
+    const k = c.height / ((C.zone + C.safe) * 2), g = c.getContext('2d')!; this.drawMap(g, c.width, c.height, 0, 0, k, d * 1.15, true)
     g.font = `600 ${15 * d}px "Saira Condensed",sans-serif`; g.textAlign = 'center'; g.fillStyle = '#fff'; g.shadowColor = '#000'; g.shadowBlur = 5 * d
     for (const [t, z] of [['Ellenséges hátország', -C.zone - C.safe + 22], ['Ellenséges halálzóna', -C.zone / 2], ['Frontvonal', -10], ['Saját halálzóna', C.zone / 2], ['Saját hátország', C.zone + C.safe - 12]] as const) g.fillText(t, c.width / 2, (z + C.zone + C.safe) * k)
     g.shadowBlur = 0
@@ -113,8 +113,14 @@ export class Hud {
     const cp = cam.position as V3
     if (me.alive) {
       // társak nevei és zászlópontok
-      font(14)
-      if (!fly || d) for (const q of w.soldiers) if (q !== me && q.team === me.team && q.alive) { const l = dist(q.pos, cp); if (l < (d ? 160 : 90)) { const p = proj(q.pos, eyeH[q.stance] + 0.5); if (p) { g.globalAlpha = clamp(1.4 - l / 90, 0.35, 1); out(q.name, p.x, p.y, TEAM[q.team].css); g.globalAlpha = 1 } } }
+      const css = TEAM[me.team].css
+      const tag = (at: V3, up: number, name: string, l: number) => {
+        const p = proj(at, up); if (!p) return
+        g.globalAlpha = clamp(1.25 - l / 400, 0.5, 1); font(l < 60 ? 18 : 15); out(l < 40 ? name : `${name} · ${Math.round(l)} m`, p.x, p.y - 11, css)
+        g.beginPath(); g.moveTo(p.x - 6, p.y - 6); g.lineTo(p.x + 6, p.y - 6); g.lineTo(p.x, p.y + 2); g.closePath(); g.fillStyle = css; g.strokeStyle = 'rgba(15,17,12,.7)'; g.lineWidth = 2; g.stroke(); g.fill(); g.globalAlpha = 1
+      }
+      if (!fly || d) for (const q of w.soldiers) if (q !== me && q.team === me.team && q.alive) { const l = dist(q.pos, cp); if (l < 400) tag(q.pos, eyeH[q.stance] + 0.45, q.name, l) }
+      if (!fly) for (const q of w.drones) if (q.team === me.team) { const l = dist(q.pos, cp); if (l < 200) tag(q.pos, 0.6, 'Saját drón', l) }
       if (!d) for (const f of w.flags) {
         if (!w.canUse(me, f)) continue
         const l = dist2(f.pos, me.pos); if (l > 320) continue
@@ -136,9 +142,14 @@ export class Hud {
         this.static(W, H, 0.04 + bad * 0.75)
       } else { g.fillStyle = '#14160f'; g.fillRect(0, 0, W, H); this.static(W, H, 0.35); font(24); out('Kapcsolódás a drónhoz…', W / 2, H / 2, '#f4efdf') }
     } else if (me.alive) {
+      // kire mutat a célkereszt: társ vagy ellenség
+      const o = eye(me), v3d = dirOf(me.yaw, me.pitch); let near = w.terrain.ray(o, v3d, 160).t, aimed: Soldier | null = null
+      for (const q of w.soldiers) if (q !== me && q.alive) { const h = hitBody(o, v3d, q, 0.12); if (h && h.t < near) { near = h.t; aimed = q } }
+      const foe = aimed && aimed.team !== me.team, aimCss = aimed ? TEAM[aimed.team].css : 'rgba(255,250,235,.9)'
+      if (aimed) { font(18); out(foe ? 'Ellenség' : `Társ: ${aimed.name}`, W / 2, H / 2 + 52, aimCss) }
       const r = 5 + (1 + me.bloom) * [7, 5, 3][me.stance] + me.speed * 2.5
-      if (cam.fov <= 60) { g.fillStyle = '#ff5f3c'; g.beginPath(); g.arc(W / 2, H / 2, 2.6, 0, 7); g.fill(); g.strokeStyle = 'rgba(255,250,235,.55)'; g.lineWidth = 1.5; g.beginPath(); g.arc(W / 2, H / 2, 20, 0, 7); g.stroke() }
-      else { g.strokeStyle = 'rgba(255,250,235,.9)'; g.lineWidth = 2; g.beginPath(); for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { g.moveTo(W / 2 + a * r, H / 2 + b * r); g.lineTo(W / 2 + a * (r + 7), H / 2 + b * (r + 7)) } g.stroke() }
+      if (cam.fov <= 60) { g.fillStyle = '#ff5f3c'; g.beginPath(); g.arc(W / 2, H / 2, 2.6, 0, 7); g.fill(); g.strokeStyle = 'rgba(255,250,235,.55)'; g.lineWidth = 1.5; g.beginPath(); g.strokeStyle = aimCss; g.arc(W / 2, H / 2, 20, 0, 7); g.stroke() }
+      else { g.strokeStyle = aimCss; g.lineWidth = 2; g.beginPath(); for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { g.moveTo(W / 2 + a * r, H / 2 + b * r); g.lineTo(W / 2 + a * (r + 7), H / 2 + b * (r + 7)) } g.stroke() }
     }
     if (this.hitT > 0) { g.strokeStyle = this.hitKill ? '#ff5f3c' : '#fff'; g.lineWidth = 2.5; g.beginPath(); for (const [a, b] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) { g.moveTo(W / 2 + a * 7, H / 2 + b * 7); g.lineTo(W / 2 + a * 15, H / 2 + b * 15) } g.stroke() }
     // sebzés iránya

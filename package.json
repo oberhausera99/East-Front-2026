@@ -1,6 +1,27 @@
 {
-  "name": "halalzona", "version": "0.1.0", "private": true, "type": "module",
-  "scripts": { "dev": "vite", "build": "tsc --noEmit && vite build", "sim": "node test/sim.ts" },
-  "dependencies": { "three": "^0.188.0" },
-  "devDependencies": { "@types/three": "^0.188.0", "typescript": "^7.1.2", "vite": "^8.4.6", "vite-plugin-singlefile": "^2.3.4" }
+  "name": "halalzona",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "sim": "node test/sim.ts",
+    "desktop": "npm run build && electron .",
+    "package": "npm run build && node desktop/package.cjs"
+  },
+  "dependencies": {
+    "@fontsource/saira": "^6.0.0",
+    "@fontsource/saira-condensed": "^6.0.0",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@electron/packager": "^20.3.1",
+    "@types/three": "^0.188.0",
+    "electron": "^45.8.2",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vite-plugin-singlefile": "^2.3.4"
+  },
+  "main": "desktop/main.cjs"
 }

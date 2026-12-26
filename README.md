@@ -8,6 +8,8 @@ hogy az ellenséges hátországban egyszerre mind az öt zászlóját kitűzze. 
 ```bash
 npm install
 npm run dev      # fejlesztői szerver
+npm run desktop  # játék saját ablakban (Electron)
+npm run package  # Windowsos csomag a release/ mappába (más: node desktop/package.cjs linux x64)
 npm run build    # egyetlen önálló fájl: dist/index.html
 npm run sim      # bot–bot meccsek grafika nélkül (npm run sim -- <meccsek> <kezdő seed>)
 ```
@@ -23,6 +25,7 @@ npm run sim      # bot–bot meccsek grafika nélkül (npm run sim -- <meccsek> 
 | `src/sim.ts` | A játékszabályok; nem függ a böngészőtől, így szerveren is futtatható |
 | `src/bots.ts` | Gyalogos- és drónkezelő botok, útkeresés |
 | `src/view.ts`, `src/models.ts` | Three.js megjelenítés |
+| `desktop/` | Az asztali ablak és a csomagolás |
 | `src/hud.ts`, `src/input.ts`, `src/audio.ts`, `src/main.ts` | Kijelzők, irányítás, hang, menü és játékciklus |
 
 A játékosok és a botok ugyanazon a `Cmd` típuson keresztül irányítanak: többjátékos módban ezt kell majd a hálózaton átküldeni.

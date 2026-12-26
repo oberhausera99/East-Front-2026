@@ -245,7 +245,7 @@ export class World {
     if (!c.fire || s.reload > 0 || s.fireCd > 0 || s.useFlag >= 0) return
     s.fireCd = Math.max(s.fireCd, -0.03) + 1 / C.fireRate
     s.ammo--; s.firedAt = this.time; s.shield = 0
-    const spread = ([0.024, 0.014, 0.006][s.stance] * (c.ads ? 0.35 : 1) + Math.min(s.speed, 6) * 0.006) * (1 + s.bloom * (s.stance === 2 ? 0.4 : 1.1))
+    const spread = (C.spread[s.stance] * (c.ads ? 0.35 : 1) + Math.min(s.speed, 6) * 0.006) * (1 + s.bloom * [1.1, 0.65, 0.4][s.stance])
     s.bloom = Math.min(1.2, s.bloom + 0.13)
     const a = this.rand() * 6.283, r = Math.sqrt(this.rand()) * spread
     const o = eye(s), d = dirOf(s.yaw + Math.cos(a) * r / Math.max(0.3, Math.cos(s.pitch)), s.pitch + Math.sin(a) * r)
@@ -372,7 +372,7 @@ export class World {
 }
 
 /** Sugár és egy katona teste (kapszula) metszése. */
-function hitBody(o: V3, d: V3, s: Soldier, extra = 0): { t: number; head: boolean } | null {
+export function hitBody(o: V3, d: V3, s: Soldier, extra = 0): { t: number; head: boolean } | null {
   const H = [1.72, 1.2, 0.35][s.stance]
   let a: V3, b: V3
   if (s.stance === 2) { const fx = -Math.sin(s.yaw), fz = -Math.cos(s.yaw); a = v3(s.pos.x - fx * 0.9, s.pos.y + 0.22, s.pos.z - fz * 0.9); b = v3(s.pos.x + fx * 0.5, s.pos.y + 0.32, s.pos.z + fz * 0.5) }

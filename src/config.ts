@@ -17,6 +17,8 @@ export const C = {
   hp: 100, regenDelay: 8, regen: 12,
   respawnInf: 6, respawnOp: 10, spawnShield: 3,
 
+  recoil: [0.0085, 0.0034, 0.0019],              // felrúgás állva / guggolva / hasalva, radián lövésenként
+  spread: [0.024, 0.0105, 0.006],               // szórás állva / guggolva / hasalva
   mag: 100, fireRate: 10, reload: 3.6, bulletDmg: 26, headDmg: 70, bulletRange: 420,
 
   droneSpeed: 27, droneTurbo: 38, droneAccel: 2.4, droneHp: 50,
