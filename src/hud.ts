@@ -29,6 +29,7 @@ export class Hud {
     for (const [id, t] of [['sA', me.team], ['sB', 1 - me.team]] as const) { $(id).style.color = TEAM[t].css; $(id).innerHTML = '<i></i>'.repeat(C.flags); $(id).title = TEAM[t].name }
     this.say(me.role === 'inf' ? 'Juss át a halálzónán, és tűzd ki a zászlókat!' : 'Nyomd meg az F gombot a drón indításához', 6)
   }
+  private wet = ''
   say(t: string, s = 3) { this.msg = t; this.msgT = s }
   /** Ki, mivel, kit: a nevek csapatszínnel. */
   private killLine(k: Soldier, v: Soldier, how: How, head: boolean) {
@@ -177,7 +178,7 @@ export class Hud {
         }
         g.strokeStyle = 'rgba(244,239,223,.9)'; g.lineWidth = 2; g.beginPath(); g.moveTo(W / 2 - 26, H / 2); g.lineTo(W / 2 - 8, H / 2); g.moveTo(W / 2 + 8, H / 2); g.lineTo(W / 2 + 26, H / 2); g.moveTo(W / 2, H / 2 - 6); g.lineTo(W / 2, H / 2 + 6); g.stroke()
         const bad = Math.max(1 - d.signal, d.leafy ? 0.45 : 0, smooth(8, 0, d.battery) * 0.5)
-        this.static(W, H, 0.04 + bad * 0.75 + (d.thermal ? (1 - w.day.heat) * 0.13 : 0))
+        this.static(W, H, 0.04 + bad * 0.75 + (d.thermal ? (1 - w.day.heat) * 0.13 : 0) + w.day.rain * 0.03)
       } else { g.fillStyle = '#14160f'; g.fillRect(0, 0, W, H); this.static(W, H, 0.35); font(24); out('Kapcsolódás a drónhoz…', W / 2, H / 2, '#f4efdf') }
     } else if (me.alive) {
       // kire mutat a célkereszt: társ vagy ellenség
@@ -204,7 +205,9 @@ export class Hud {
 
     // ---- szöveges rész ----
     const sc = w.score(), t = Math.max(0, C.matchTime - w.time); $('clock').textContent = `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`
-    const ph = w.day.k > 0.5 ? w.day.j : w.day.i; $('phase').textContent = DAY[ph].name
+    const ph = w.day.k > 0.5 ? w.day.j : w.day.i; const wet = w.day.rain > 0.15 ? 'eső' : w.day.fog > 0.15 ? 'köd' : ''
+    $('phase').textContent = DAY[ph].name + (wet ? `, ${wet}` : '')
+    if (wet !== this.wet) { if (wet) this.say(wet === 'eső' ? 'Eleredt az eső: a drónok rosszabbul látnak' : 'Leszállt a köd: a drónok rosszabbul látnak', 4); else this.say(this.wet === 'eső' ? 'Elállt az eső' : 'Felszállt a köd', 3); this.wet = wet }
     if (ph !== this.phase) { this.phase = ph; if (ph === 4) this.say('Beesteledett: nehezebb észrevenni, a hőkamera is gyenge', 4); if (ph === 0) this.say('Megvirradt', 3) }
     for (const [id, n] of [['sA', sc[me.team]], ['sB', sc[1 - me.team]]] as const) [...$(id).children].forEach((e, i) => e.classList.toggle('on', i < n))
     $('bHp').style.width = clamp(me.hp, 0, 100) + '%'; $('bHp').style.background = me.hp < 40 ? '#ff5f3c' : ''

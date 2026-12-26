@@ -5,6 +5,7 @@ const { chromium } = require('playwright'), path = require('path'), out = proces
   p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && !/ERR_/.test(m.text()) && errs.push(m.text()))
   await p.goto('file://' + path.resolve(__dirname, '../dist/index.html')); await p.waitForTimeout(800); await p.click('#role [data-v=op]'); await p.click('#go'); await p.waitForFunction(() => window.halalzona.me, null, { timeout: 30000 })
   await p.evaluate(() => { const g = halalzona, w = g.world; w.soldiers.forEach(q => { if (q !== g.me) q.brain.think = () => ({ mx: 0, mz: 0, up: 0, yaw: 1, pitch: 0, stance: q.id % 3 }) }); g.me.hp = 1e6; g.input.pitch = .02 })
+  await p.evaluate(() => { halalzona.world.sky = [] }) // az időjárást a weather.cjs nézi
   for (let i = 0; i < 5; i++) { await p.evaluate(i => { halalzona.world.time = 150 * i + 40 }, i); await p.waitForTimeout(700); await p.screenshot({ path: path.join(out, `day${i}.png`) }) }
   await p.evaluate(() => { halalzona.world.time = 200 }); await p.keyboard.down('KeyF'); await p.waitForTimeout(400); await p.keyboard.up('KeyF'); await p.waitForFunction(() => halalzona.me.drone, null, { timeout: 30000 })
   // öt ellenség szétszórva a drón előtt, füves terepen

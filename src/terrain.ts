@@ -154,6 +154,9 @@ export class Terrain {
   }
   inside(p: { x: number; z: number }, m = 0): House | null { return this.houses.find(h => Math.abs(p.x - h.x) < h.hw + m && Math.abs(p.z - h.z) < h.hd + m) ?? null }
 
+  /** Van-e ép födém a pont fölött? */
+  roofed(p: V3) { const H = this.inside(p); return !!H && p.y < H.y + H.h && H.parts.some(b => b.kind === 'ceiling' && Math.abs(p.x - b.x) <= b.hw && Math.abs(p.z - b.z) <= b.hd) }
+
   private build(r: () => number) {
     const add = (x: number, z: number, hw: number, hd: number, height: number, kind: BoxKind) => {
       const y = Math.min(this.height(x - hw, z - hd), this.height(x + hw, z - hd), this.height(x - hw, z + hd), this.height(x + hw, z + hd))

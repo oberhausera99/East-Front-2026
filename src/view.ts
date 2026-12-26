@@ -85,7 +85,7 @@ export class View {
     this.w = w
     const s = this.scene, T = w.terrain
     s.fog = new THREE.Fog(FOG, 60, 620)
-    s.add(this.hemi, this.sun, this.sun.target, this.flash, this.fx.pts)
+    s.add(this.rain, this.hemi, this.sun, this.sun.target, this.flash, this.fx.pts)
     Object.assign(this.sun.shadow.camera, { left: -70, right: 70, top: 70, bottom: -70, near: 1, far: 320 })
     this.sun.castShadow = true; this.sun.shadow.mapSize.set(2048, 2048); this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.06
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(1200, 24, 14), new THREE.ShaderMaterial({
@@ -357,11 +357,20 @@ export class View {
     fog.color.lerpColors(a.fog, b.fog, k); fog.far = lerp(a.far, b.far, k); fog.near = fog.far * 0.1
     for (const n of ['zen', 'cloud', 'glow'] as const) (u[n].value as THREE.Color).lerpColors(a[n], b[n], k)
     u.star.value = lerp(a.star, b.star, k)
+    // köd és eső: szürkébb ég, gyengébb nap, rövidebb látás
+    const wet = Math.max(d.rain * 0.85, d.fog)
+    if (wet > 0) {
+      const lum = fog.color.r * 0.3 + fog.color.g * 0.55 + fog.color.b * 0.15, gray = this.gray.setRGB(lum * 0.97, lum, lum * 1.02).multiplyScalar(1 - d.rain * 0.35)
+      fog.color.lerp(gray, wet); this.sun.intensity *= 1 - wet * 0.8; this.hemi.intensity *= 1 - d.rain * 0.18
+      for (const n of ['zen', 'cloud'] as const) (u[n].value as THREE.Color).lerp(this.gray2.copy(gray).multiplyScalar(n === 'zen' ? lerp(0.78, 0.97, d.fog) : lerp(0.62, 1, d.fog)), wet)
+      ;(u.glow.value as THREE.Color).multiplyScalar(1 - wet); u.star.value *= 1 - wet
+      fog.far *= (1 - d.fog * 0.79) * (1 - d.rain * 0.42); fog.near = fog.far * lerp(0.1, -0.12, d.fog)
+    }
     const on = !!drone?.thermal
     if (on) {
       // egyenletes, szürke háttér; a testek annyira ütnek el tőle, amennyire a napszak engedi
       this.sun.intensity = 0.7; this.hemi.color.set(0x8a8a8a); this.hemi.groundColor.set(0x777777); this.hemi.intensity = 2.1
-      fog.color.set(0x3c3c3c); fog.near = 15; fog.far = lerp(100, 330, smooth(0.2, 0.9, d.heat)); u.zen.value.set(0x191919); u.cloud.value.set(0x222222); u.glow.value.set(0); u.star.value = 0
+      fog.color.set(0x3c3c3c); fog.near = 15; fog.far = lerp(100, 330, smooth(0.2, 0.9, d.heat)) * d.hot; u.zen.value.set(0x191919); u.cloud.value.set(0x222222); u.glow.value.set(0); u.star.value = 0
       hotMat.color.setScalar(lerp(0.13, 1.6, smooth(0.15, 0.9, d.heat)))
     }
     u.fog.value.copy(fog.color); this.fx.mat.uniforms.fog.value.copy(fog.color)
@@ -371,6 +380,33 @@ export class View {
       if (!on) for (const r of this.rigs) this.paint(r, mat)
     }
     if (on) this.w.soldiers.forEach((s, i) => this.paint(this.rigs[i], s.alive ? hotMat : mat))
+  }
+  private gray = new THREE.Color(); private gray2 = new THREE.Color()
+  /** Eső: a kamera körüli dobozban körbeforgó cseppek; a közeli ház fedele alá nem hullanak. */
+  private rain = this.makeRain()
+  private makeRain() {
+    const N = 2600, S = [34, 22, 34], pos = new Float32Array(N * 6), end = new Float32Array(N * 2)
+    for (let i = 0; i < N; i++) { const p = [Math.random(), Math.random(), Math.random()]; pos.set([...p, ...p], i * 6); end[i * 2 + 1] = 1 }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('e', new THREE.BufferAttribute(end, 1))
+    const m = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, uniforms: { t: { value: 0 }, eye: { value: new THREE.Vector3() }, col: { value: new THREE.Color() }, a: { value: 0 }, H: { value: new THREE.Vector4(0, 0, -1, -1) }, top: { value: 0 } },
+      vertexShader: `attribute float e;uniform float t;uniform vec3 eye;uniform vec4 H;uniform float top;varying float v;
+        void main(){vec3 S=vec3(${S.map(n => n.toFixed(1)).join(',')});vec3 w=vec3(1.6,-19.,.7);vec3 p=mod(position*S+w*t-eye,S)-S*.5+eye;v=smoothstep(17.,9.,distance(p.xz,eye.xz))*(1.-e*.7);
+        if(abs(p.x-H.x)<H.z&&abs(p.z-H.y)<H.w&&p.y<top)v=0.;p-=w*.032*e;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
+      fragmentShader: 'varying float v;uniform vec3 col;uniform float a;void main(){float k=v*a;if(k<.01)discard;gl_FragColor=vec4(col,k);\n#include <colorspace_fragment>\n}',
+    }), q = new THREE.LineSegments(g, m)
+    q.frustumCulled = false; q.visible = false; return q
+  }
+  private updateRain(dt: number) {
+    const w = this.w, T = w.terrain, r = w.day.rain, c = this.cam.position, u = (this.rain.material as THREE.ShaderMaterial).uniforms
+    this.rain.visible = r > 0.02; if (!this.rain.visible) return
+    u.t.value = this.time.value % 340; u.eye.value.copy(c); u.a.value = r * (this.thermal ? 0.25 : 0.5); u.col.value.copy((this.scene.fog as THREE.Fog).color).lerp(this.gray2.set(0xffffff), 0.35)
+    const H = T.houses.filter(h => h.parts.some(b => b.kind === 'ceiling')).reduce((a, b) => (!a || Math.hypot(b.x - c.x, b.z - c.z) < Math.hypot(a.x - c.x, a.z - c.z) ? b : a), null as House | null)
+    if (H) { u.H.value.set(H.x, H.z, H.hw, H.hd); u.top.value = H.y + H.h } else u.H.value.set(0, 0, -1, -1)
+    for (let n = r * dt * 90; n > 0; n--) if (Math.random() < n) { // fröccsenés
+      const a = Math.random() * 6.28, l = 1.5 + Math.random() * 11, x = c.x + Math.cos(a) * l, z = c.z + Math.sin(a) * l, y = T.height(x, z); if (c.y - y > 12 || T.inside({ x, z })) continue
+      this.fx.add(x, Math.max(y, -0.1) + 0.04, z, 0, 0.7, 0, 0.22, 0.03, 0.12, 0xc8ced2, 0.45, 5)
+    }
   }
   private paint(r: Rig, m: THREE.Material) { if (r.root.userData.m !== m) { r.root.userData.m = m; r.root.traverse(o => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).material = m }) } }
 
@@ -510,7 +546,7 @@ export class View {
     this.flash.intensity *= Math.exp(-dt * 11)
     this.smokeT -= dt
     if (this.smokeT <= 0) { this.smokeT = 0.4; for (const s of this.smokes) if (Math.hypot(s.x - cam.position.x, s.z - cam.position.z) < 420) this.fx.add(s.x + Math.random(), s.y, s.z, 1.6 + Math.random(), 3.4, 0.6, 8, 1.2, 9, 0x2f2b27, 0.42) }
-    this.fx.update(dt)
+    this.updateRain(dt); this.fx.update(dt)
     for (const t of this.trees) t.m.visible = Math.hypot(t.x - cam.position.x, t.z - cam.position.z) < 560
     this.updateGrass(); if (this.thermal) this.grass.visible = false
     const s = this.sky.material as THREE.ShaderMaterial, dir = s.uniforms.sun.value as THREE.Vector3

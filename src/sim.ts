@@ -1,4 +1,4 @@
-import { BREAK, C, DAY, DAY_LEN, NADE, THERMAL, WEAPONS, side, type Slot, type Team } from './config.ts'
+import { BREAK, C, DAY, DAY_LEN, NADE, THERMAL, WEAPONS, WEATHER, side, type Slot, type Team } from './config.ts'
 import { Terrain, clamp, dist, dist2, lerp, rng, smooth, v3, type Break, type V3 } from './terrain.ts'
 import { Brain } from './bots.ts'
 
@@ -9,7 +9,20 @@ export type Cmd = {
   stance: 0 | 1 | 2; drone: boolean; weapon: Slot
 }
 /** Hol tartunk a napban: i -> j napszak között k (0..1) arányban. */
-export function dayAt(time: number) {
+export type Front = { from: number; to: number; kind: 'rain' | 'fog'; power: number }
+/** A teljes meccs időjárása előre, a pálya magjából: később a hálózaton sem kell átküldeni. */
+function forecast(seed: number): Front[] {
+  const r = rng(seed ^ 0x5eed), out: Front[] = []
+  for (let t = lerp(40, 130, r()); t < C.matchTime;) { const to = t + lerp(WEATHER.wet[0], WEATHER.wet[1], r()); out.push({ from: t, to, kind: r() < WEATHER.rainChance ? 'rain' : 'fog', power: lerp(0.65, 1, r()) }); t = to + lerp(WEATHER.clear[0], WEATHER.clear[1], r()) }
+  return out
+}
+/** Napszak és időjárás együtt. view, hot: a szem és a hőkamera látótávolságának szorzója. */
+export function dayAt(time: number, sky: Front[] = []) {
+  const s = sunAt(time), f = sky.find(q => time >= q.from && time <= q.to), p = f ? f.power * smooth(0, WEATHER.ramp, Math.min(time - f.from, f.to - time)) : 0
+  const rain = f?.kind === 'rain' ? p : 0, fog = f?.kind === 'fog' ? p : 0, cut = (k: 'eyes' | 'heat' | 'view' | 'hot') => (1 - WEATHER.rain[k] * rain) * (1 - WEATHER.fog[k] * fog)
+  return { ...s, eyes: s.eyes * cut('eyes'), heat: s.heat * cut('heat'), view: cut('view'), hot: cut('hot'), rain, fog }
+}
+function sunAt(time: number) {
   const p = Math.max(0, time) / DAY_LEN, i = Math.floor(p) % DAY.length, j = (i + 1) % DAY.length, k = smooth(0.65, 1, p % 1)
   return { i, j, k, eyes: lerp(DAY[i].eyes, DAY[j].eyes, k), heat: lerp(DAY[i].heat, DAY[j].heat, k) }
 }
@@ -66,6 +79,8 @@ export class World {
   terrain: Terrain
   time = 0
   day = dayAt(0)
+  /** Az eső- és ködszakaszok időrendben. */
+  sky: Front[] = []
   soldiers: Soldier[] = []
   drones: Drone[] = []
   grenades: Grenade[] = []
@@ -79,7 +94,7 @@ export class World {
   private droneId = 0
 
   constructor(seed: number, skill: [number, number] = [1, 1]) {
-    this.terrain = new Terrain(seed)
+    this.terrain = new Terrain(seed); this.sky = forecast(seed)
     this.rand = rng(seed ^ 0x5bd1e995)
     this.skill = skill
     for (const home of [0, 1] as Team[]) {
@@ -199,7 +214,7 @@ export class World {
 
   /** Egy megfigyelő (katona vagy drón) észlelésének frissítése. */
   private observe(o: { aw: Float32Array; seen: Float32Array }, from: V3, team: Team, air: boolean, yaw: number, dt: number, thermal = false) {
-    const range = thermal ? THERMAL.view : air ? C.airView : C.groundView
+    const range = thermal ? THERMAL.view * this.day.hot : (air ? C.airView : C.groundView) * this.day.view
     for (const s of this.soldiers) {
       if (s.team === team) continue
       let rate = 0
@@ -225,7 +240,7 @@ export class World {
   private tick = 0
   step(dt: number, humans: Map<number, Cmd>) {
     if (this.winner !== null) return
-    this.time += dt; this.tick++; this.day = dayAt(this.time)
+    this.time += dt; this.tick++; this.day = dayAt(this.time, this.sky)
     this.moveFront(dt)
     const live = this.time
     for (const s of this.soldiers) {

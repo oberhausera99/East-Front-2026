@@ -60,6 +60,14 @@ export const DAY = [
   { name: 'Naplemente', eyes: 0.75, heat: 0.75 },
   { name: 'Este', eyes: 0.4, heat: 0.22 },
 ]
+/**
+ * Időjárás. Derült szakaszok között eső vagy köd (mp-ben megadott hosszhatárok), ramp: ennyi idő alatt erősödik fel.
+ * eyes, heat: a szem és a hőkamera érzékenységének, view, hot: a látótávolságuknak a vesztesége teljes erejű esőben, illetve ködben.
+ */
+export const WEATHER = {
+  clear: [70, 170], wet: [70, 130], ramp: 15, rainChance: 0.55,
+  rain: { eyes: 0.25, heat: 0.5, view: 0.15, hot: 0.3 }, fog: { eyes: 0.25, heat: 0.45, view: 0.4, hot: 0.4 },
+}
 export const DAY_LEN = 150        // egy napszak hossza (mp)
 /** Hőkamera: hatótáv méterben, és hányszoros akkufogyasztással jár. */
 export const THERMAL = { view: 95, drain: 1.6 }

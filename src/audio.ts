@@ -8,6 +8,7 @@ export class Sound {
   private hum: { g: GainNode; p: StereoPannerNode; o: OscillatorNode[]; f: BiquadFilterNode }[] = []
   private steps = new Map<number, number>()
   muted = false
+  private rainF!: BiquadFilterNode; private rainG!: GainNode
   start() {
     if (this.ctx) { void this.ctx.resume(); return }
     try {
@@ -22,6 +23,7 @@ export class Sound {
         f.connect(g).connect(p).connect(this.out); this.hum.push({ g, p, o, f })
       }
       const w = c.createBufferSource(), wf = c.createBiquadFilter(), wg = c.createGain(); w.buffer = this.noise; w.loop = true; wf.type = 'lowpass'; wf.frequency.value = 260; wg.gain.value = 0.05; w.connect(wf).connect(wg).connect(this.out); w.start()
+      const q = c.createBufferSource(); this.rainF = c.createBiquadFilter(); this.rainG = c.createGain(); q.buffer = this.noise; q.loop = true; q.playbackRate.value = 0.83; this.rainF.type = 'lowpass'; this.rainF.frequency.value = 5200; this.rainG.gain.value = 0; q.connect(this.rainF).connect(this.rainG).connect(this.out); q.start()
     } catch { this.ctx = null }
   }
   mute() { this.muted = !this.muted; if (this.ctx) this.out.gain.value = this.muted ? 0 : 0.55 }
@@ -65,7 +67,8 @@ export class Sound {
   }
   update(w: World, me: Soldier | null, ear: V3, yaw: number) {
     const c = this.ctx; if (!c) return
-    const t = c.currentTime
+    const t = c.currentTime, roof = me?.alive && me.mode === 'foot' && w.terrain.roofed(me.pos)
+    this.rainG.gain.setTargetAtTime(w.day.rain * (roof ? 0.045 : 0.075), t, 0.4); this.rainF.frequency.setTargetAtTime(roof ? 900 : 5200, t, 0.3) // fedél alatt tompább
     // a kezelő szemüvegben, a drónja nélkül hallgatózik: repülés közben nincs motorzúgás
     const near = (me?.mode === 'drone' ? [] : w.drones.filter(d => !d.landed)).map(d => ({ d, a: this.at(d.pos, ear, yaw, 26) })).sort((a, b) => a.a.d - b.a.d)
     this.hum.forEach((h, i) => {

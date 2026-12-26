@@ -43,4 +43,4 @@ npm run update
 
 A megváltozott `update/` mappát a `main` ágra kell feltölteni. Új teljes csomag csak akkor kell, ha a `desktop/main.cjs` vagy az Electron változik.
 
-Ellenőrzések: `node test/drone.ts` (a drón szabályai), `node test/weapons.ts` (a fegyverek szabályai), `node test/destroy.ts` (a rombolás szabályai), `node test/destroy.cjs <mappa>` (a rombolás képei), `node test/items.cjs <mappa>` (tárgyak a képernyőn), `xvfb-run -a node test/updater.cjs <program>` (a frissítő).
+Ellenőrzések: `node test/drone.ts` (a drón szabályai), `node test/weapons.ts` (a fegyverek szabályai), `node test/weather.ts` és `node test/weather.cjs <mappa>` (eső és köd), `node test/destroy.ts` (a rombolás szabályai), `node test/destroy.cjs <mappa>` (a rombolás képei), `node test/items.cjs <mappa>` (tárgyak a képernyőn), `xvfb-run -a node test/updater.cjs <program>` (a frissítő).
