@@ -28,10 +28,10 @@ kbd{font:inherit;font-weight:700;background:rgba(0,0,0,.35);padding:1px 8px;marg
 #top{position:absolute;top:14px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:16px}
 #clock{font-size:28px;font-weight:700;min-width:74px;text-align:center;font-variant-numeric:tabular-nums}
 #phase{text-align:center;font-size:14.5px;line-height:1;color:var(--dim)}
-.num{font-size:30px;font-weight:700;min-width:22px;text-align:center}.pips{display:flex;gap:5px;justify-content:center;margin:2px 0 5px}.pips i{width:20px;height:14px;border:2px solid currentColor;opacity:.75}.pips i.on{background:currentColor;opacity:1}
+.pips{display:flex;gap:5px}.pips i{width:20px;height:14px;border:2px solid currentColor;opacity:.75}.pips i.on{background:currentColor;opacity:1}
 #log{position:absolute;top:16px;right:16px;text-align:right;font-size:14.5px;display:grid;gap:3px;max-width:42vw}
 #log div{background:rgba(24,26,19,.55);padding:2px 9px;justify-self:end}
-#alert{position:absolute;top:92px;left:50%;transform:translateX(-50%);font-size:22px;font-weight:700;text-align:center;width:min(90vw,620px);line-height:1.2}
+#alert{position:absolute;top:78px;left:50%;transform:translateX(-50%);font-size:22px;font-weight:700;text-align:center;width:min(90vw,620px);line-height:1.2}
 #use{position:absolute;top:60%;left:50%;transform:translateX(-50%);text-align:center;width:min(300px,80vw)}
 #hud i{font-style:normal}#use i,.row i{display:block;height:8px;background:rgba(15,17,12,.6);overflow:hidden}#use b,.row b{display:block;height:100%;width:0;background:var(--cream)}
 #mini{position:absolute;left:16px;bottom:112px;width:180px;height:180px}

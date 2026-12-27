@@ -200,7 +200,6 @@ export class View {
       g.push(cyl(0.035, 0.05, 7.5, 5, 0x333333, p.x + 4.6, p.y + 3.4, p.z + s), box(1.1, 0.04, 0.04, 0x222222, p.x + 4.6, p.y + 6.7, p.z + s), box(0.8, 0.04, 0.04, 0x222222, p.x + 4.6, p.y + 6.3, p.z + s), box(0.9, 0.45, 0.6, 0x4d5638, p.x - 2, p.y + 0.22, p.z + 0.5 * s, 0, 0.3), box(0.6, 0.35, 0.45, 0x2b2e30, p.x + 2, p.y + 0.18, p.z, 0, -0.2))
     }
     for (let x = -C.halfW; x < C.halfW; x += 5) { // drótakadály a frontvonalon
-      if (Math.abs(x + 2 - T.keep[2]!.x) < 9) continue // a középső zászlónál átjáró van
       const X = x + R() * 2, Z = (R() - 0.5) * 2, y = T.height(X, Z)
       const id = 'w' + this.wire.size; this.wire.set(id, X); at = this.count(g, g.length); seen = g.length
       own(id, [cyl(0.05, 0.06, 1.5, 4, 0x4b3b2a, X, y + 0.6, Z, 0.2, (R() - 0.5) * 0.5), cyl(0.05, 0.06, 1.7, 4, 0x4b3b2a, X + 0.3, y + 0.5, Z, 0.9, 0.6), box(5.2, 0.025, 0.025, 0x3a3532, X + 2.5, y + 1, Z, 0, 0, (R() - 0.5) * 0.08), box(5.2, 0.025, 0.025, 0x3a3532, X + 2.5, y + 0.55, Z, 0, 0, (R() - 0.5) * 0.1)])
@@ -587,9 +586,9 @@ export class View {
     for (const [id, m] of this.nades) if (!flyingNades.has(id)) { this.scene.remove(m); this.nades.delete(id) }
     // zászlók
     w.flags.forEach((f, i) => {
-      const v = this.flags[i], k = f.owner >= 0 ? 1 - f.progress : f.progress, who = f.owner >= 0 ? f.owner : f.by >= 0 ? w.soldiers[f.by].team : 0
+      const v = this.flags[i], k = f.up ? 1 - f.progress : f.progress
       v.cloth.visible = k > 0.02; v.cloth.position.y = f.pos.y + 1 + k * 3.4
-      ;(v.cloth.material as THREE.MeshStandardMaterial).color.set(TEAM[who].color)
+      ;(v.cloth.material as THREE.MeshStandardMaterial).color.set(TEAM[1 - f.home].color)
       v.ring.visible = Math.hypot(f.pos.x - cam.position.x, f.pos.z - cam.position.z) < 45
     })
     for (const t of this.tracers) if (t.life > 0 && (t.life -= dt) <= 0) t.m.visible = false

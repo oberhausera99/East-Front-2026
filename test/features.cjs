@@ -5,7 +5,7 @@ const { chromium } = require('playwright'), path = require('path'), assert = req
   p.on('pageerror', e => errs.push(e.message)); const shot = n => p.screenshot({ path: path.join(out, n + '.png') }), press = async (k, ms = 350) => { await p.keyboard.down(k); await p.waitForTimeout(ms); await p.keyboard.up(k) }
   await p.addInitScript(q => { try { localStorage.setItem('grafika', q) } catch {} }, process.env.GRAFIKA || '0') // videokártya nélkül csak az alacsony fokozat elég gyors
   await p.goto('file://' + path.resolve(__dirname, '../dist/index.html')); await p.waitForTimeout(800); await p.click('#go'); await p.waitForFunction(() => window.halalzona.me, null, { timeout: 30000 })
-  await p.evaluate(() => { const g = halalzona, w = g.world; w.soldiers.forEach(q => { if (q !== g.me) q.brain.think = () => ({ mx: 0, mz: 0, up: 0, yaw: 0, pitch: 0, stance: 0 }) }); g.me.hp = 1e6; w.flags[2].owner = 0
+  await p.evaluate(() => { const g = halalzona, w = g.world; w.soldiers.forEach(q => { if (q !== g.me) q.brain.think = () => ({ mx: 0, mz: 0, up: 0, yaw: 0, pitch: 0, stance: 0 }) }); g.me.hp = 1e6; w.front[0] = 180
     const e = w.soldiers.filter(q => q.team === 1 && q.role === 'inf').slice(0, 2), n = g.me.pos; [[60, 50], [-170, 160]].forEach(([x, z], i) => { Object.assign(e[i].pos, { x: n.x + x, z: n.z + z }); e[i].alive = true; e[i].brain.think = () => ({ mx: 0, mz: 0, up: 0, yaw: 1.5, pitch: .3, stance: 0, fire: true }) }) })
   await p.waitForTimeout(1200); await shot('f-shots')
   await press('KeyM'); await p.waitForTimeout(300); await shot('f-map'); await press('KeyM')

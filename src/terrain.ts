@@ -67,8 +67,7 @@ export class Terrain {
       const x = X0 + i * CELL, z = Z0 + j * CELL, k = j * NX + i
       const [h, m, fo] = f(x, z)
       this.h[k] = h; this.marsh[k] = m; this.forest[k] = fo
-      const wz = Math.abs(z + Math.sin(x / 23) * 4 * Math.sign(z)), row = Math.min(Math.abs(wz - C.row), Math.abs(wz - C.row * 2)) // lövészárkok a zászlósoroknál
-      const t = Math.max(smooth(8, 3, Math.abs(wz - 15)), smooth(8, 3, Math.abs(row - 15)) * (1 - m)); this.forest[k] *= smooth(12, 22, row)
+      const t = smooth(8, 3, Math.abs(Math.abs(z + Math.sin(x / 23) * 4 * Math.sign(z)) - 15))
       if (Math.abs(x) < C.halfW + 20) { this.h[k] -= t * 1.7; this.dirt[k] = Math.max(t, smooth(60, 10, Math.abs(z)) * 0.7) }
     }
     // kráterek
@@ -165,26 +164,23 @@ export class Terrain {
       this.boxes.push({ x, z, y0: y - 1.5, y1: top, hw, hd, kind })
     }
     const both = (fn: (s: number) => void) => { fn(1); fn(-1) }
-    // kezelőállások: az állandó hátországban, és ott, ahová a hátország előretolódhat
-    for (const [z0, dz] of [[C.zone + 75, 110], [C.depth + 35, 60], [C.depth - C.row + 35, 50]]) for (const px of [-300, -150, 0, 150, 300]) {
-      let x = 0, z = 0; for (let t = 0; t < 30; t++) { x = px + (r() - 0.5) * 50; z = z0 + r() * dz; if (z0 > C.zone || (this.isFree(x, z, 8) && this.sample(this.forest, x, z) < 0.6)) break }
+    for (const px of [-300, -150, 0, 150, 300]) {
+      const x = px + (r() - 0.5) * 50, z = C.zone + 75 + r() * 110
       both(s => {
         const X = x * s, Z = z * s
         add(X - 3.2, Z, 0.45, 3, 1.25, 'sandbag'); add(X + 3.2, Z, 0.45, 3, 1.25, 'sandbag'); add(X, Z - s * 3, 3.6, 0.45, 1.25, 'sandbag')
         this.posts.push({ x: X, y: this.height(X, Z), z: Z, team: s < 0 ? 0 : 1 })
       })
     }
-    const inRow = (z: number, m: number) => Math.min(Math.abs(z - C.row), Math.abs(z - C.row * 2)) < m
     const scatter = (n: number, zmin: number, zmax: number, rad: number, fn: (x: number, z: number, a: number, b: number, s: number) => void) => {
       for (let i = 0, t = 0; i < n && t < 400; t++) {
         const x = (r() * 2 - 1) * (C.halfW - 20), z = lerp(zmin, zmax, r())
-        if (!this.isFree(x, z, rad) || this.sample(this.forest, x, z) > 0.6 || (rad > 10 && inRow(z, rad + 14))) continue
+        if (!this.isFree(x, z, rad) || this.sample(this.forest, x, z) > 0.6) continue
         i++; const a = r(), b = r()
         both(s => fn(x * s, z * s, a, b, s))
       }
     }
     scatter(13, C.zone + 25, C.zone + C.safe - 15, 19, (x, z, a, b, s) => this.house(x, z, a > 0.5 ? 4 : 5.5, a > 0.5 ? 5.5 : 4, 3 + b * 0.5, s))
-    scatter(4, 80, C.zone - 40, 19, (x, z, a, b, s) => this.house(x, z, a > 0.5 ? 4 : 5.5, a > 0.5 ? 5.5 : 4, 3 + b * 0.5, s))
     scatter(11, 70, C.zone - 20, 14, (x, z, a, b) => {
       const w = 4 + a * 1.5, d = 4 + b * 1.5
       add(x - w, z, 0.3, d, 1 + b * 2, 'wall'); add(x + w, z + d * 0.4, 0.3, d * 0.6, 2.4, 'wall')
@@ -193,7 +189,6 @@ export class Terrain {
     scatter(9, 40, C.zone - 40, 8, (x, z, a) => add(x, z, a > 0.5 ? 1.7 : 3.3, a > 0.5 ? 3.3 : 1.7, 1.7, 'wreck'))
     // homokzsákok a lövészárok előtt
     for (let x = -C.halfW + 30; x < C.halfW; x += 34) { const X = x + r() * 14; both(s => add(X * s, 4.5 * s, 2.2, 0.4, 0.9, 'sandbag')) }
-    for (const c of [C.row, C.row * 2]) for (const o of [-22, 22]) for (let x = -C.halfW + 30; x < C.halfW; x += 70) { const X = x + r() * 30; if (this.isFree(X, c + o, 3)) both(s => add(X * s, (c + o) * s, 2.2, 0.4, 0.9, 'sandbag')) }
   }
 
   private plant(r: () => number) {

@@ -26,9 +26,8 @@ export class Hud {
   clear() { this.g.clearRect(0, 0, innerWidth, innerHeight) }
   bind(w: World, me: Soldier) {
     this.w = w; this.me = me; this.hurt = []; this.hitT = 0; this.phase = 0; this.shots.clear(); $('log').textContent = ''; this.base = this.drawBase()
-    for (const [id, t] of [['sA', me.team], ['sB', 1 - me.team]] as const) { $(id).style.color = TEAM[t].css; $(id).title = TEAM[t].name }
-    $('row').innerHTML = '<i></i>'.repeat(C.flags)
-    this.say(me.role === 'inf' ? 'Előre a következő zászlóig! Mind az öt kell a győzelemhez.' : 'Nyomd meg az F gombot a drón indításához', 6)
+    for (const [id, t] of [['sA', me.team], ['sB', 1 - me.team]] as const) { $(id).style.color = TEAM[t].css; $(id).innerHTML = '<i></i>'.repeat(C.flags); $(id).title = TEAM[t].name }
+    this.say(me.role === 'inf' ? 'Juss át a halálzónán, és tűzd ki a zászlókat!' : 'Nyomd meg az F gombot a drón indításához', 6)
   }
   private wet = ''
   say(t: string, s = 3) { this.msg = t; this.msgT = s }
@@ -66,8 +65,8 @@ export class Hud {
     else if (e.t === 'boom' && me.mode === 'foot' && me.role === 'op' && me.alive) { /* a drónvesztést az üzenet a cd-ből mutatja */ }
     else if (e.t === 'flag') {
       const s = this.w.score(), mine = e.who.team === me.team
-      this.say(e.up ? (mine ? `Miénk a zászló: ${s[me.team]} / ${C.flags}. A front előretolódik!` : `Az ellenség zászlót tűzött ki: ${s[1 - me.team]} / ${C.flags}`) : mine ? 'Az ellenség zászlaja lent van, tűzd ki a miénket!' : 'Levették a zászlónkat, a front hátrál!', 4)
-      this.line(`${e.who === me ? 'Te' : e.who.name}: zászló ${e.up ? 'kitűzve' : 'levéve'}`, TEAM[e.who.team].css)
+      this.say(e.flag.up ? (mine ? `Zászló kitűzve: ${s[me.team]} / ${C.flags}` : `Az ellenség zászlót tűzött ki: ${s[1 - me.team]} / ${C.flags}`) : mine ? 'Ellenséges zászló eltávolítva' : 'Levették egy zászlónkat', 3.5)
+      this.line(`${e.who === me ? 'Te' : e.who.name}: zászló ${e.flag.up ? 'kitűzve' : 'eltávolítva'}`, TEAM[e.who.team].css)
     }
   }
 
@@ -92,14 +91,12 @@ export class Hud {
     g.fillStyle = '#2a2d22'; g.fillRect(0, 0, W, H)
     g.drawImage(this.base!, (-C.halfW - cx) * k + W / 2, (-C.zone - C.safe - cz) * k + H / 2, C.halfW * 2 * k, (C.zone + C.safe) * 2 * k)
     const y = (z: number) => (z - cz) * k + H / 2, L = (-C.halfW - cx) * k + W / 2, R = C.halfW * 2 * k
-    // halálzónák halványan, hátországok erősebben; a kettő közt a senki földje
-    const e = (1 - me.team) as 0 | 1, lm = w.line[me.team], le = -w.line[e], rm = w.rear(me.team), re = -w.rear(e), end = C.zone + C.safe, fill = (z0: number, z1: number, t: 0 | 1, al: number) => { g.globalAlpha = al; g.fillStyle = TEAM[t].css; g.fillRect(L, y(z0), R, (z1 - z0) * k) }
-    fill(re, le, e, 0.15); fill(-end, re, e, 0.34); fill(lm, rm, me.team, 0.15); fill(rm, end, me.team, 0.34); g.globalAlpha = 1
-    for (const [q, t] of [[lm, me.team], [le, e]] as const) { g.lineWidth = u * 2; g.strokeStyle = TEAM[t].css; g.setLineDash([u * 7, u * 5]); g.beginPath(); g.moveTo(L, y(q)); g.lineTo(L + R, y(q)); g.stroke() }
-    g.setLineDash([]); g.lineWidth = u; g.strokeStyle = '#f4efdf'; g.beginPath(); for (const q of [re, rm]) { g.moveTo(L, y(q)); g.lineTo(L + R, y(q)) } g.stroke()
+    g.globalAlpha = 0.16; g.fillStyle = TEAM[1 - me.team].css; g.fillRect(L, y(-C.zone), R, C.zone * k); g.fillStyle = TEAM[me.team].css; g.fillRect(L, y(0), R, C.zone * k); g.globalAlpha = 1
+    g.lineWidth = u * 2; g.strokeStyle = '#f4efdf'; g.setLineDash([u * 7, u * 5]); g.beginPath(); g.moveTo(L, y(0)); g.lineTo(L + R, y(0)); g.stroke()
+    g.setLineDash([]); g.lineWidth = u; g.beginPath(); for (const q of [-C.zone, C.zone]) { g.moveTo(L, y(q)); g.lineTo(L + R, y(q)) } g.stroke()
     const dot = (p: V3, r: number, c: string) => { g.fillStyle = c; g.strokeStyle = '#14160f'; g.lineWidth = u; g.beginPath(); g.arc(X(p), Y(p), r * u, 0, 7); g.fill(); g.stroke() }
     for (const f of w.flags) {
-      const a = X(f.pos), b = Y(f.pos); g.strokeStyle = '#14160f'; g.lineWidth = u; g.fillStyle = f.owner >= 0 ? TEAM[f.owner as 0 | 1].css : '#f4efdf'
+      const a = X(f.pos), b = Y(f.pos); g.strokeStyle = '#14160f'; g.lineWidth = u; g.fillStyle = f.up ? TEAM[1 - f.home].css : '#f4efdf'
       g.fillRect(a - u, b - 11 * u, 2 * u, 12 * u); g.beginPath(); g.moveTo(a + u, b - 11 * u); g.lineTo(a + 11 * u, b - 7.5 * u); g.lineTo(a + u, b - 4 * u); g.closePath(); g.fill(); g.stroke()
     }
     for (const q of w.soldiers) {
@@ -109,6 +106,9 @@ export class Hud {
     for (const d of w.drones) {
       if (d.team !== me.team && dist2(d.pos, me.pos) > 110) continue
       const a = X(d.pos), b = Y(d.pos), r = 4 * u; g.strokeStyle = TEAM[d.team].css; g.lineWidth = 2 * u; g.beginPath(); g.moveTo(a - r, b - r); g.lineTo(a + r, b + r); g.moveTo(a + r, b - r); g.lineTo(a - r, b + r); g.stroke()
+    }
+    if (w.front[me.team] > 25) { // eddig jutott előre a saját újraéledési vonal
+      const q = y(-w.front[me.team]); g.strokeStyle = TEAM[me.team].css; g.lineWidth = 2 * u; g.setLineDash([3 * u, 4 * u]); g.beginPath(); g.moveTo(L, q); g.lineTo(L + R, q); g.stroke(); g.setLineDash([])
     }
     const src = me.drone ?? me, yaw = src.yaw + (s < 0 ? Math.PI : 0)
     g.save(); g.translate(X(src.pos), Y(src.pos)); g.rotate(-yaw); g.fillStyle = '#ffe9a8'; g.strokeStyle = '#14160f'; g.lineWidth = u; g.beginPath(); g.moveTo(0, -9 * u); g.lineTo(6 * u, 7 * u); g.lineTo(0, 3 * u); g.lineTo(-6 * u, 7 * u); g.closePath(); g.fill(); g.stroke(); g.restore()
@@ -131,19 +131,15 @@ export class Hud {
     return w.drones.some(d => d.team === m && w.time - d.seen[q.id] < t) || w.soldiers.some(o => o.team === m && o.alive && w.time - o.seen[q.id] < t)
   }
   /** Gyalogosként az ellenség hátországában vagyunk-e. */
-  private deep() { const m = this.me; return m.alive && m.role === 'inf' && -m.pos.z * side(m.team) > this.w.rear((1 - m.team) as 0 | 1) }
+  private deep() { const m = this.me; return m.alive && m.role === 'inf' && m.pos.z * side(m.team) < -C.zone }
   /** Az ellenséges hátországban rádiójel alapján bemért ellenfél. */
-  private radio(q: Soldier) { return this.deep() && q.alive && q.team !== this.me.team && q.pos.z * side(q.team) > this.w.rear(q.team) }
-  private labels(): [string, number][] {
-    const w = this.w, t = this.me.team, e = (1 - t) as 0 | 1, lm = w.line[t], le = -w.line[e], rm = w.rear(t), re = -w.rear(e), end = C.zone + C.safe
-    return [['Ellenséges hátország', (re - end) / 2], ['Ellenséges halálzóna', (re + le) / 2 + 20], ['Saját halálzóna', (lm + rm) / 2 + 20], ['Saját hátország', (rm + end) / 2]]
-  }
+  private radio(q: Soldier) { return this.deep() && q.alive && q.team !== this.me.team && q.pos.z * side(q.team) > C.zone }
   bigMap() {
     const c = $<HTMLCanvasElement>('mapC'), h = Math.min(innerHeight * 0.94, innerWidth * 0.96 * 2.125), d = Math.min(2, devicePixelRatio || 1)
     c.width = (h / 2.125) * d; c.height = h * d; c.style.height = h + 'px'
     const k = c.height / ((C.zone + C.safe) * 2), g = c.getContext('2d')!; this.drawMap(g, c.width, c.height, 0, 0, k, d * 1.15, true)
     g.font = `600 ${15 * d}px "Saira Condensed",sans-serif`; g.textAlign = 'center'; g.fillStyle = '#fff'; g.shadowColor = '#000'; g.shadowBlur = 5 * d
-    for (const [t, z] of this.labels()) g.fillText(t, c.width / 2, (z + C.zone + C.safe) * k)
+    for (const [t, z] of [['Ellenséges hátország', -C.zone - C.safe + 22], ['Ellenséges halálzóna', -C.zone / 2], ['Frontvonal', -10], ['Saját halálzóna', C.zone / 2], ['Saját hátország', C.zone + C.safe - 12]] as const) g.fillText(t, c.width / 2, (z + C.zone + C.safe) * k)
     g.shadowBlur = 0
   }
 
@@ -165,8 +161,9 @@ export class Hud {
       if (!fly && this.deep()) for (const q of w.soldiers) if (this.radio(q)) tag(q.pos, eyeH[q.stance] + 0.45, q.name + (q.role === 'op' ? ' (drónkezelő)' : ''), dist(q.pos, cp), TEAM[q.team].css)
       if (!fly) for (const q of w.drones) if (!q.falling && q.team === me.team) { const l = dist(q.pos, cp); if (l < 200) tag(q.pos, 0.6, 'Saját drón', l) }
       if (!d) for (const f of w.flags) {
-        const go = w.canUse(me, f), l = dist2(f.pos, me.pos); if (!go && f !== w.forward(me.team)) continue
-        const p = proj(f.pos, 6.2); if (p) { font(15); out(`${go ? (f.owner < 0 ? 'Tűzd ki' : 'Vedd le') : 'Védd meg'} · ${Math.round(l)} m`, p.x, Math.max(p.y, 140), go ? '#ffe9a8' : TEAM[me.team].css) }
+        if (!w.canUse(me, f)) continue
+        const l = dist2(f.pos, me.pos); if (l > 320) continue
+        const p = proj(f.pos, 6.2); if (p) { font(15); out(`${f.home === me.team ? 'Vedd le' : 'Tűzd ki'} · ${Math.round(l)} m`, p.x, p.y, '#ffe9a8') }
       }
     }
     // drón kamerakép: célkeretek
@@ -212,9 +209,7 @@ export class Hud {
     $('phase').textContent = DAY[ph].name + (wet ? `, ${wet}` : '')
     if (wet !== this.wet) { if (wet) this.say(wet === 'eső' ? 'Eleredt az eső: a drónok rosszabbul látnak' : 'Leszállt a köd: a drónok rosszabbul látnak', 4); else this.say(this.wet === 'eső' ? 'Elállt az eső' : 'Felszállt a köd', 3); this.wet = wet }
     if (ph !== this.phase) { this.phase = ph; if (ph === 4) this.say('Beesteledett: nehezebb észrevenni, a hőkamera is gyenge', 4); if (ph === 0) this.say('Megvirradt', 3) }
-    for (const [id, n] of [['sA', sc[me.team]], ['sB', sc[1 - me.team]]] as const) if ($(id).textContent !== String(n)) $(id).textContent = String(n)
-    // zászlósor: balra a saját oldal, jobbra az ellenségé; villog, amelyiket épp állítják
-    ;[...$('row').children].forEach((e, i) => { const f = w.flags[me.team ? C.flags - 1 - i : i], q = e as HTMLElement, cs = f.owner >= 0 ? TEAM[f.owner as 0 | 1].css : '#f4efdf'; if (q.dataset.c !== cs) { q.dataset.c = cs; q.style.color = cs } q.classList.toggle('on', f.owner >= 0); q.style.visibility = f.by >= 0 && w.time % 0.5 < 0.2 ? 'hidden' : '' })
+    for (const [id, n] of [['sA', sc[me.team]], ['sB', sc[1 - me.team]]] as const) [...$(id).children].forEach((e, i) => e.classList.toggle('on', i < n))
     $('bHp').style.width = clamp(me.hp, 0, 100) + '%'; $('bHp').style.background = me.hp < 40 ? '#ff5f3c' : ''
     $('bSt').style.width = (me.stamina / C.stamina) * 100 + '%'; $('bSt').style.opacity = me.winded ? '.4' : '1'
     const vis = clamp(w.visibility(me) / 1.6, 0.03, 1); $('bVis').style.width = vis * 100 + '%'; $('bVis').style.background = vis > 0.55 ? '#ff5f3c' : vis > 0.25 ? '#e8c25a' : '#9cc07a'
@@ -243,7 +238,6 @@ export class Hud {
       else if (steps) { a = 'Lépéseket hallasz a közelben!'; c = '#ff7a5c' }
       else if (moving) { a = 'Mozgás a drón közelében!'; c = '#ff7a5c' }
       else if (this.msgT > 0) a = this.msg
-      else if (w.flags.some(q => q.owner === me.team && q.by >= 0)) { a = 'Veszik le a zászlónkat!'; c = '#ff7a5c' }
       else if (d?.landed) a = 'Lesben a földön'
       else if (spotted) { a = 'Észrevettek'; c = '#ff7a5c' }
       else if (drones.length && !fly) { a = 'Drónt hallasz'; c = '#ffd98a' }
@@ -253,7 +247,7 @@ export class Hud {
     $('alert').style.color = c
     const f = me.alive && !fly ? w.flags.find(q => dist2(q.pos, me.pos) < C.flagRadius && w.canUse(me, q)) : null
     $('use').hidden = !f
-    if (f) { $('useT').textContent = me.useFlag >= 0 ? (f.owner >= 0 ? 'Zászló levétele…' : 'Zászló kitűzése…') : `Tartsd nyomva az E gombot: ${f.owner >= 0 ? 'zászló levétele' : 'zászló kitűzése'}`; $('useB').style.width = (me.use / C.flagTime) * 100 + '%' }
+    if (f) { $('useT').textContent = me.useFlag >= 0 ? (f.up ? 'Zászló levétele…' : 'Zászló kitűzése…') : `Tartsd nyomva az E gombot: ${f.up ? 'zászló levétele' : 'zászló kitűzése'}`; $('useB').style.width = (me.use / C.flagTime) * 100 + '%' }
     $('dead').hidden = me.alive
     if (!me.alive) {
       $('dT').textContent = this.killer || 'Elestél'; $('dS').textContent = `Újraéledés ${Math.max(0, Math.ceil(me.respawn))} mp múlva. Válassz szerepet:`
