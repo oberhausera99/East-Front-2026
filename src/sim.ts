@@ -5,7 +5,7 @@ import { Brain } from './bots.ts'
 /** Egy játékos (ember vagy bot) egy képkockányi szándéka. Többjátékos módban ez megy majd a hálózaton. */
 export type Cmd = {
   mx: number; mz: number; up: number; yaw: number; pitch: number
-  fire: boolean; ads: boolean; sprint: boolean; jump: boolean; use: boolean; reload: boolean
+  fire: boolean; ads: boolean; sprint: boolean; jump: boolean; dive?: boolean; use: boolean; reload: boolean
   stance: 0 | 1 | 2; drone: boolean; weapon: Slot
 }
 /** Hol tartunk a napban: i -> j napszak között k (0..1) arányban. */
@@ -38,6 +38,8 @@ export type Soldier = {
   reload: number; fireCd: number; firedAt: number; stamina: number; winded: boolean; bloom: number
   mode: 'foot' | 'drone'; goggles: number; drone: Drone | null; droneCd: number; droneKey: boolean; useKey: boolean
   use: number; useFlag: number; kills: number; deaths: number; flags: number; droneKills: number
+  /** Vetődés: hátralévő repülés, irány, és meddig véd. */
+  dive: number; dx: number; dz: number; diveSafe: number; diveKey: boolean
   exposure: number; aw: Float32Array; seen: Float32Array; brain: Brain; step: number
 }
 export type Drone = {
@@ -64,6 +66,8 @@ export type Ev =
   | { t: 'spotted'; who: Soldier }
   | { t: 'spawn'; who: Soldier }
   | { t: 'launch'; who: Soldier }
+  | { t: 'dive'; who: Soldier }
+  | { t: 'attack'; team: Team; breach: boolean }
   | { t: 'end' }
 
 const NAMES = ['Róka', 'Holló', 'Borz', 'Hiúz', 'Vidra', 'Farkas', 'Kánya', 'Sün', 'Bagoly', 'Szarvas', 'Medve', 'Nyest', 'Gém', 'Ölyv', 'Vércse', 'Hód', 'Kígyó', 'Darázs', 'Bölény', 'Menyét',
@@ -86,7 +90,9 @@ export class World {
   grenades: Grenade[] = []
   flags: Flag[] = []
   events: Ev[] = []
-  /** Csapatonként: milyen mélyen az ellenséges oldalon élednek újra a gyalogosok (m). */
+  /** Ki támad most (-1: még senkinek sincs kezdeményezése), mióta, és mikor tört be (-1: még nem). */
+  att: Team | -1 = -1; attT = 0; breachT = -1; private quiet = 0
+  /** A közös frontvonal csapatonként nézve: ennyi méterre van az ellenség oldalán (a védekezőnek negatív). */
   front: [number, number] = [0, 0]
   winner: Team | -1 | null = null
   skill: [number, number] = [1, 1]
@@ -114,7 +120,7 @@ export class World {
       const s = {
         id, team, role, nextRole: role, name: NAMES[id % NAMES.length], human: false, pos: v3(), vy: 0, ground: true, yaw: 0, pitch: 0, stance: 0, speed: 0,
         hp: 0, alive: false, respawn: 0, shield: 0, hurtAt: -99, weapon: 3, mag: [], res: [], draw: 0, cook: 0, adsKey: false, fireKey: false, supply: 0, reload: 0, fireCd: 0, firedAt: -99, stamina: C.stamina, winded: false, bloom: 0,
-        mode: 'foot', goggles: 0, drone: null, droneCd: 0, droneKey: false, useKey: false, use: 0, useFlag: -1, kills: 0, deaths: 0, flags: 0, droneKills: 0, exposure: 0,
+        mode: 'foot', goggles: 0, drone: null, droneCd: 0, droneKey: false, useKey: false, use: 0, useFlag: -1, kills: 0, deaths: 0, flags: 0, droneKills: 0, exposure: 0, dive: 0, dx: 0, dz: 0, diveSafe: -99, diveKey: false,
         aw: new Float32Array(n), seen: new Float32Array(n).fill(-99), step: 0,
       } as unknown as Soldier
       s.brain = new Brain(this, s)
@@ -148,20 +154,45 @@ export class World {
     s.mode = 'foot'; s.useFlag = -1; s.use = 0; s.respawn = role === 'op' ? C.respawnOp : C.switchTime
     this.events.push({ t: 'kill', killer: null, victim: s, how: 'switch', head: false })
   }
-  /** A front a gyalogosok átlagos előrejutását követi, lassan. */
-  private moveFront(dt: number) {
-    for (const t of [0, 1] as Team[]) {
-      let sum = 0, n = 0
-      for (const s of this.soldiers) if (s.team === t && s.role === 'inf') { n++; if (s.alive) sum += clamp(-s.pos.z * side(t), 0, C.frontCount) }
-      this.front[t] += (Math.min(C.frontMax, n ? Math.max(0, sum / n - C.frontLag) * C.frontPush : 0) - this.front[t]) * Math.min(1, dt * 0.08)
+  /** Hány élő gyalogos jutott `d` méternél mélyebbre az ellenség oldalán. */
+  private deep(t: Team, d: number) { return this.soldiers.filter(s => s.alive && s.team === t && s.role === 'inf' && -s.pos.z * side(t) > d).length }
+  /** Ennél mélyebben lévő támadók tartják életben a rohamot: az erősítés leállása után már csak a hátország közelében lévők. */
+  get reach() { return this.pushing() ? C.breach : C.zone - 120 }
+  /** Jöhet-e még erősítés a támadáshoz. */
+  pushing() { return this.att >= 0 && (this.breachT < 0 || this.time - this.breachT < C.push) }
+  /** A betörőket egy idő után felderíti a védő fél: látszanak a térképén. */
+  exposed(q: Soldier) { return q.alive && q.team === this.att && this.breachT >= 0 && this.time - this.breachT > C.push && -q.pos.z * side(q.team) > C.breach }
+  private attack(t: Team) { this.att = t; this.attT = this.time; this.breachT = -1; this.quiet = 0; this.events.push({ t: 'attack', team: t, breach: false }) }
+  /** Egyszerre csak az egyik fél támad; a másik addig védekezik, amíg vissza nem verte a betörést. */
+  private initiative(dt: number) {
+    if (this.att < 0) { // kezdőroham: aki előbb tör be, azé a kezdeményezés
+      const n = [this.deep(0, C.breach), this.deep(1, C.breach)]
+      if (Math.max(...n) >= 2) this.attack(n[0] === n[1] ? (this.rand() < 0.5 ? 0 : 1) : n[0] > n[1] ? 0 : 1)
+      else return
     }
+    const t = this.att as Team, n = this.deep(t, this.reach)
+    if (this.breachT < 0) {
+      if (n >= 2) { this.breachT = this.time; this.quiet = 0; this.events.push({ t: 'attack', team: t, breach: true }) }
+      else if (this.time - this.attT > C.march) this.attack((1 - t) as Team)
+      return
+    }
+    this.quiet = n ? 0 : this.quiet + dt
+    if (this.quiet > (this.pushing() ? C.quiet * 3 : C.quiet) || (n < 3 && this.time - this.breachT > C.attackMax)) this.attack((1 - t) as Team)
+  }
+  /** A front a támadó gyalogosok átlagos előrejutását követi, lassan. */
+  private moveFront(dt: number) {
+    this.initiative(dt)
+    const t = this.att === 1 ? 1 : 0; let sum = 0, n = 0
+    if (this.att >= 0) for (const s of this.soldiers) if (s.team === t && s.role === 'inf' && s.alive) { n++; sum += clamp(-s.pos.z * side(t), 0, C.frontCount) }
+    const goal = n && this.pushing() ? clamp((sum / n - C.frontLag) * C.frontPush, 0, C.frontMax) : 0
+    this.front[t] += (goal - this.front[t]) * Math.min(1, dt * C.frontRate); this.front[1 - t] = -this.front[t]
   }
   /** Takart, ellenségtől távoli hely a csapat aktuális vonalán. */
   private spawnPoint(s: Soldier) {
-    const T = this.terrain, sd = side(s.team), f = this.front[s.team]
+    const T = this.terrain, sd = side(s.team), f = this.front[s.team], guard = this.att === 1 - s.team // a védők a hátországuk előtt gyülekeznek
     let best = v3((this.rand() * 2 - 1) * (C.halfW - 30), 0, sd * 15), bs = -1e9
     for (let i = 0; i < 24; i++) {
-      const p = v3((this.rand() * 2 - 1) * (C.halfW - 30), 0, -sd * (f > 25 ? f - this.rand() * 40 : -5 - this.rand() * 40))
+      const p = v3((this.rand() * 2 - 1) * (C.halfW - 30), 0, -sd * (guard ? -Math.min(C.zone - 140, Math.max(C.guardSpawn, 110 - f)) - this.rand() * 90 : f > 25 ? f - this.rand() * 40 : -5 - this.rand() * 40))
       if (!T.isFree(p.x, p.z, 1.5)) continue
       p.y = T.height(p.x, p.z)
       let score = T.sample(T.forest, p.x, p.z) + T.sample(T.dirt, p.x, p.z) * 0.4 + this.rand() * 0.5
@@ -186,7 +217,7 @@ export class World {
     s.pos.y = T.height(s.pos.x, s.pos.z)
     s.yaw = sd < 0 ? Math.PI : 0; s.pitch = 0; s.vy = 0; s.stance = 0; s.speed = 0
     s.hp = C.hp; s.alive = true; s.shield = C.spawnShield; s.mag = WEAPONS.map(q => q.mag); s.res = WEAPONS.map(q => q.reserve); s.weapon = 3; s.draw = 0; s.cook = 0; s.reload = 0; s.stamina = C.stamina; s.winded = false
-    s.mode = 'foot'; s.goggles = 0; s.droneCd = Math.min(s.droneCd, 4); s.use = 0; s.useFlag = -1; s.exposure = 0; s.firedAt = -99
+    s.dive = 0; s.diveSafe = -99; s.mode = 'foot'; s.goggles = 0; s.droneCd = Math.min(s.droneCd, 4); s.use = 0; s.useFlag = -1; s.exposure = 0; s.firedAt = -99
     for (const q of this.soldiers) { q.aw[s.id] = 0; q.seen[s.id] = -99 }
     for (const d of this.drones) { d.aw[s.id] = 0; d.seen[s.id] = -99 }
     s.aw.fill(0); s.seen.fill(-99)
@@ -304,7 +335,13 @@ export class World {
   private walk(s: Soldier, c: Cmd, dt: number) {
     const T = this.terrain, p = s.pos
     s.stance = c.stance
-    const len = Math.hypot(c.mx, c.mz), k = len > 1 ? 1 / len : 1
+    const lie = this.time < s.diveSafe
+    if (c.dive && !s.diveKey && s.ground && !s.winded && s.stamina >= C.dive.cost && !lie && !s.cook) this.leap(s, c)
+    s.diveKey = !!c.dive
+    if (s.dive > 0) { // repülés közben nem irányítható
+      s.dive -= dt; s.stance = 2; p.x += s.dx * C.dive.speed * dt; p.z += s.dz * C.dive.speed * dt
+    } else if (lie) s.stance = 2
+    const len = s.dive > 0 ? 0 : Math.hypot(c.mx, c.mz), k = len > 1 ? 1 / len : 1
     const run = c.sprint && c.mz > 0.3 && s.stance === 0 && !s.winded && s.useFlag < 0 && (!c.ads || s.weapon === 1) && s.reload <= 0
     s.stamina = clamp(s.stamina + (run && len > 0.1 ? -dt : dt * 0.8), 0, C.stamina)
     if (s.stamina <= 0) s.winded = true; else if (s.stamina > 3) s.winded = false
@@ -329,10 +366,24 @@ export class World {
     if (p.y <= fl || (s.ground && p.y - fl < 0.6)) { p.y = fl; s.vy = 0; s.ground = true } else s.ground = false
   }
 
+  /** Vetődés a mozgás irányába; ha áll, a legközelebbi drónnal ellentétes irányba. */
+  private leap(s: Soldier, c: Cmd) {
+    let x = c.mx, z = c.mz; const fx = -Math.sin(s.yaw), fz = -Math.cos(s.yaw)
+    if (Math.hypot(x, z) > 0.2) { const l = Math.hypot(x, z); s.dx = (fx * z - fz * x) / l; s.dz = (fz * z + fx * x) / l }
+    else {
+      let bd = 60, at: V3 | null = null
+      for (const d of this.drones) if (d.team !== s.team && dist(d.pos, s.pos) < bd) { bd = dist(d.pos, s.pos); at = d.pos }
+      const l = at ? Math.hypot(s.pos.x - at.x, s.pos.z - at.z) : 0
+      s.dx = at && l > 0.1 ? (s.pos.x - at.x) / l : fx; s.dz = at && l > 0.1 ? (s.pos.z - at.z) / l : fz
+    }
+    s.stamina -= C.dive.cost; s.dive = C.dive.time; s.diveSafe = this.time + C.dive.time + C.dive.safe; s.useFlag = -1; s.use = 0; s.reload = 0; s.vy = 2.4; s.ground = false
+    this.events.push({ t: 'dive', who: s })
+  }
+
   private gun(s: Soldier, c: Cmd) {
     const W = WEAPONS[s.weapon], i = s.weapon
     if (s.reload <= 0 && s.res[i] > 0 && s.mag[i] < W.mag && (c.reload || s.mag[i] <= 0)) s.reload = W.reload
-    if (!c.fire || (!W.auto && s.fireKey) || s.reload > 0 || s.draw > 0 || s.mag[i] <= 0 || s.fireCd > 0 || s.useFlag >= 0) return
+    if (!c.fire || (!W.auto && s.fireKey) || s.reload > 0 || s.draw > 0 || s.mag[i] <= 0 || s.fireCd > 0 || s.useFlag >= 0 || s.dive > 0) return
     s.fireCd = Math.max(s.fireCd, -0.03) + W.rate
     s.mag[i]--; s.firedAt = this.time; s.shield = 0
     const spread = W.spread * (C.spread[s.stance] * (c.ads ? 0.35 : 1) + Math.min(s.speed, 6) * 0.006) * (1 + s.bloom * [1.1, 0.65, 0.4][s.stance])
@@ -404,7 +455,7 @@ export class World {
     this.events.push({ t: 'hurt', victim: v, from })
     if (by && by !== v) { v.brain.hurtBy(by, from) }
     if (v.hp > 0) return
-    v.alive = false; v.deaths++; v.respawn = v.nextRole === 'op' ? C.respawnOp : C.respawnInf
+    v.alive = false; v.deaths++; v.respawn = v.nextRole === 'op' ? C.respawnOp : this.att === 1 - v.team ? (v.human ? Math.min(12, C.respawnDef) : C.respawnDef) : C.respawnInf
     if (by && by !== v) by.kills++
     this.events.push({ t: 'kill', killer: by, victim: v, how, head })
     if (v.cook) this.release4(v, v3(0, 1, 0)) // a kibiztosított gránát kiesik a kezéből
@@ -424,7 +475,8 @@ export class World {
       this.events.push({ t: 'flag', flag: f, who: s })
     }
   }
-  canUse(s: Soldier, f: Flag) { return f.home === s.team ? f.up : !f.up }
+  /** Saját területen mindig levehető az ellenség zászlaja; kitűzni csak a támadó fél tud. */
+  canUse(s: Soldier, f: Flag) { return f.home === s.team ? f.up : !f.up && this.att === s.team }
 
   private leaveDrone(s: Soldier) {
     if (s.drone) this.plummet(s.drone)
@@ -458,7 +510,7 @@ export class World {
 
   /** A drón a frontvonalról indul, a kezelővel egy vonalban, szabad légtérből. */
   private launchPoint(s: Soldier): V3 {
-    const T = this.terrain, z = side(s.team) * C.launchBack, p = v3(0, 0, z)
+    const T = this.terrain, z = side(s.team) * (C.launchBack - this.front[s.team]), p = v3(0, 0, z)
     for (let i = 0; i < 40; i++) {
       p.x = clamp(s.pos.x + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 6, -C.halfW + 10, C.halfW - 10); p.y = T.height(p.x, z) + C.launchUp
       if (T.isFree(p.x, z, 2) && !T.inCanopy(p)) break
@@ -516,7 +568,7 @@ export class World {
     d.pos.z = sd * Math.min(d.pos.z * sd, C.zone + C.safe)
     if (d.pos.y < T.height(d.pos.x, d.pos.z) + 0.1) { if (!crash) touch = true; crash = true }
     if (touch && !c.fire && this.touchdown(d, v)) return
-    d.signal = 1 - smooth(C.signalFade, C.signalLost, -d.pos.z * sd)
+    d.signal = 1 - smooth(C.signalFade, C.signalLost, -d.pos.z * sd - Math.max(0, this.front[s.team]))
     if (d.signal <= 0.01 || d.battery <= 0) { this.events.push({ t: 'lost', drone: d, why: d.battery <= 0 ? 'battery' : 'signal' }); this.drop(d); return }
     if (c.fire || crash) this.detonate(d)
   }
@@ -561,6 +613,7 @@ export class World {
       let dmg = (k === 0 ? 170 : 15 + 125 * (1 - k)) * open
       if (s.stance === 2 && k > 0) dmg *= 0.6
       if (r < 3) dmg = Math.max(dmg, 45) // a lökéshullám fedezék mögött is sebez
+      if (this.time < s.diveSafe) dmg *= lerp(C.dive.near, C.dive.far, clamp((r - 1) / 3, 0, 1)) // elvetődött
       if (dmg > 1) this.hurt(s, dmg, by, how, at)
     }
     this.wreck(this.terrain.blast(at, how === 'drone' ? BREAK.drone : BREAK.grenade, this.rand), by) // a fedezék előbb véd, csak aztán omlik le

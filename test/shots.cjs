@@ -11,7 +11,7 @@ const { chromium } = require('playwright'), path = require('path'), out = proces
   const moved = await p.evaluate(() => halalzona.me.pos.z)
   await p.mouse.down(); await p.waitForTimeout(700); await shot('3-fire'); await p.mouse.up()
   // zászlópont mellé állítjuk a katonát, és kitűzünk egy zászlót
-  await p.evaluate(() => { const g = halalzona, f = g.world.flags.find(f => f.home !== g.me.team); g.me.hp = 1e5; Object.assign(g.me.pos, { x: f.pos.x + 1.5, y: f.pos.y, z: f.pos.z - 1.5 }); g.input.yaw = 2.4; g.input.pitch = .25 })
+  await p.evaluate(() => { const g = halalzona, f = g.world.flags.find(f => f.home !== g.me.team); g.me.hp = 1e5; g.world.att = g.me.team; g.world.breachT = g.world.attT = g.world.time; Object.assign(g.me.pos, { x: f.pos.x + 1.5, y: f.pos.y, z: f.pos.z - 1.5 }); g.input.yaw = 2.4; g.input.pitch = .25 })
   await p.keyboard.down('KeyE'); await p.waitForTimeout(3000); await shot('4-flag')
   await p.waitForFunction(() => halalzona.world.flags.some(f => f.up), null, { timeout: 120000 }); await p.keyboard.up('KeyE')
   await p.keyboard.press('KeyM'); await p.waitForTimeout(500); await shot('5-map'); await p.keyboard.press('KeyM')

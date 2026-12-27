@@ -59,7 +59,7 @@ export class Input {
     const k = (...c: string[]) => c.some(q => this.keys.has(q) || this.held.has(q)), c = emptyCmd(), s = this.stick, low = this.ctrl && k('ControlLeft', 'ControlRight')
     c.mz = clamp((k('KeyW', 'ArrowUp') ? 1 : 0) - (k('KeyS', 'ArrowDown') ? 1 : 0) - s.y, -1, 1); c.mx = clamp((k('KeyD') ? 1 : 0) - (k('KeyA') ? 1 : 0) + s.x, -1, 1)
     c.up = (k('Space') ? 1 : 0) - (k('KeyC') || low ? 1 : 0)
-    c.sprint = k('ShiftLeft', 'ShiftRight') || (s.id >= 0 && s.y < -0.92); c.jump = k('Space') && !this.stance; c.use = k('KeyE'); c.reload = k('KeyR'); c.drone = k('KeyF')
+    c.sprint = k('ShiftLeft', 'ShiftRight') || (s.id >= 0 && s.y < -0.92); c.jump = k('Space') && !this.stance; c.dive = k('KeyV'); c.use = k('KeyE'); c.reload = k('KeyR'); c.drone = k('KeyF')
     c.fire = this.fire || k('Fire'); c.ads = this.ads || k('Ads'); c.stance = low ? 1 : this.stance; c.weapon = this.weapon; c.yaw = this.yaw; c.pitch = this.pitch
     return c
   }
@@ -74,7 +74,7 @@ export class Input {
       const up = () => { if (!toggle) { this.held.delete(code); b.classList.remove('on') } }
       b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); root.append(b)
     }
-    btn('Tűz', 'Fire', 24, 40, true); btn('Célzás / dobás', 'Ads', 122, 26); btn('Tárgy', 'Next', 170, 230); btn('Guggol / le', 'KeyC', 122, 98); btn('Hasal', 'KeyX', 24, 136); btn('Ugrik / fel', 'Space', 96, 172)
+    btn('Tűz', 'Fire', 24, 40, true); btn('Célzás / dobás', 'Ads', 122, 26); btn('Vetődés', 'KeyV', 24, 322); btn('Tárgy', 'Next', 170, 230); btn('Guggol / le', 'KeyC', 122, 98); btn('Hasal', 'KeyX', 24, 136); btn('Ugrik / fel', 'Space', 96, 172)
     btn('Zászló / hőkép', 'KeyE', 24, 210); btn('Drón', 'KeyF', 170, 160); btn('Tár', 'KeyR', 194, 60); btn('Térkép', 'KeyM', 96, 246); btn('Szünet', 'KeyP', 24, 284)
     root.addEventListener('pointerdown', e => {
       if (e.clientX < innerWidth * 0.42 && this.stick.id < 0) { this.stick.id = e.pointerId; move(e) } else if (this.look.id < 0) this.look = { id: e.pointerId, x: e.clientX, y: e.clientY }

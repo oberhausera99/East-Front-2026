@@ -507,7 +507,9 @@ export class View {
         this.bobT = me.step * 2.1
         const b = Math.min(1, me.speed / 5)
         cam.position.set(me.pos.x, me.pos.y + this.eyeY + Math.sin(this.bobT * 2) * 0.035 * b, me.pos.z)
-        cam.rotation.set(me.pitch, me.yaw, Math.sin(this.bobT) * 0.006 * b, 'YXZ')
+        // vetődéskor a kép a mozgás irányába dől
+        const lean = me.dive > 0 ? Math.sin((1 - me.dive / C.dive.time) * Math.PI) : 0, sideways = me.dx * Math.cos(me.yaw) - me.dz * Math.sin(me.yaw)
+        cam.rotation.set(me.pitch, me.yaw, Math.sin(this.bobT) * 0.006 * b - sideways * lean * 0.4, 'YXZ')
       } else {
         r.fall = Math.min(1, r.fall); const a = this.time.value * 0.15
         const x = me.pos.x + Math.sin(a) * 6, z = me.pos.z + Math.cos(a) * 6
