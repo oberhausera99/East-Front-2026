@@ -62,7 +62,7 @@ export class Sound {
     }
     if (e.t === 'throw') { const a = this.at(e.who.pos, ear, yaw, 7); this.burst(a.v * 0.2, a.pan, 1400, 0.18, 'bandpass'); return }
     if (e.t === 'bike') { const a = this.at(e.bike.pos, ear, yaw, 14); if (e.what === 'fall' || e.what === 'boom') { this.burst(a.v * 0.6, a.pan, 1500, 0.4); this.burst(a.v * 0.35, a.pan, 3200, 0.16, 'bandpass', 0.08) } else if (e.what === 'on') this.burst(a.v * 0.3, a.pan, 380, 0.3); return }
-    if (e.t === 'dive') { const a = this.at(e.who.pos, ear, yaw, 9); this.burst(a.v * 0.3, a.pan, 500, 0.35); return }
+    if (e.t === 'tumble') { const a = this.at(e.who.pos, ear, yaw, 9); this.burst(a.v * 0.3, a.pan, 500, 0.35); return }
     if (e.t === 'bounce') { const a = this.at(e.pos, ear, yaw, 9); this.burst(a.v * 0.35, a.pan, 1900, 0.06); return }
     if (e.t === 'shot' && e.who.weapon === 2) { const a = this.at(e.from, ear, yaw, 26); this.burst(a.v * 0.42, a.pan, 4200 / (1 + a.d / 100), 0.09, 'lowpass', Math.min(0.6, a.d / 340)) }
     else if (e.t === 'shot') { const a = this.at(e.from, ear, yaw, 38); this.burst(a.v * 0.5, a.pan, 2600 / (1 + a.d / 120), 0.13 + Math.min(0.2, a.d / 900), 'lowpass', Math.min(0.6, a.d / 340)) }

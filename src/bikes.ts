@@ -63,8 +63,8 @@ export class Bikes {
     if (v < 4 && how === 'off') { if (!b.driver) b.speed = 0; s.vy = 0; s.ground = true; this.w.events.push({ t: 'bike', bike: b, who: s, what: 'off' }); return }
     const f = how === 'thrown' ? 0.9 : 0.5, l = Math.hypot(fx * f + rx * 0.7, fz * f + rz * 0.7)
     s.dx = (fx * f + rx * 0.7) / l; s.dz = (fz * f + rz * 0.7) / l
-    s.dive = C.dive.time; s.diveCd = C.dive.wait; s.diveSafe = this.w.time + C.dive.time + C.dive.safe; s.vy = 2.4; s.ground = false; s.stance = 2
-    this.w.events.push({ t: 'dive', who: s })
+    s.tumble = C.tumble.time; s.vy = 2.4; s.ground = false; s.stance = 2
+    this.w.events.push({ t: 'tumble', who: s })
     const hurt = how === 'thrown' ? 6 + v * 2.2 : (v - 10) * 1.8
     if (hurt > 1) this.w.hurt(s, hurt, null, 'bike', { ...b.pos })
   }

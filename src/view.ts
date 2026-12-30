@@ -530,8 +530,8 @@ export class View {
         const bk = me.bike, b = bk ? 0 : Math.min(1, me.speed / 5)
         cam.position.set(me.pos.x, me.pos.y + this.eyeY + Math.sin(this.bobT * 2) * 0.035 * b, me.pos.z)
         if (bk) { const j = Math.abs(bk.speed) / 20 * (T.roadGap(bk.pos.x, bk.pos.z) < 3 ? 0.5 : 1); cam.position.y += (bk.driver === me ? -0.2 : 0.22) + Math.sin(this.time.value * 31) * 0.012 * j + Math.sin(this.time.value * 17) * 0.014 * j; if (bk.driver !== me) { cam.position.x += Math.cos(bk.yaw) * 0.26; cam.position.z -= Math.sin(bk.yaw) * 0.26 } }
-        // vetődéskor a kép a mozgás irányába dől
-        const lean = me.dive > 0 ? Math.sin((1 - me.dive / C.dive.time) * Math.PI) : 0, sideways = me.dx * Math.cos(me.yaw) - me.dz * Math.sin(me.yaw)
+        // motorról leugorva a kép a mozgás irányába dől
+        const lean = me.tumble > 0 ? Math.sin((1 - me.tumble / C.tumble.time) * Math.PI) : 0, sideways = me.dx * Math.cos(me.yaw) - me.dz * Math.sin(me.yaw)
         cam.rotation.set(me.pitch, me.yaw, Math.sin(this.bobT) * 0.006 * b - sideways * lean * 0.4 + (bk ? bk.lean * 0.55 : 0), 'YXZ')
       } else {
         r.fall = Math.min(1, r.fall); const a = this.time.value * 0.15

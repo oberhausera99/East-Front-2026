@@ -1,7 +1,7 @@
 # Halálzóna (East Front 2026)
 
 Belső nézetes 3D háborús játék böngészőben. Két csapat próbál átjutni a másik drónokkal ellenőrzött halálzónáján,
-hogy az ellenséges hátországban egyszerre mind a három zászlóját kitűzze. Mindenki a saját hátországában éled. A beszivárgók számának különbsége tolja a közös frontot; akihez közelebb kerül, annál lassabb az újraéledés, és zászlót csak az tűzhet ki, akinek a javára eltolódott. Jelenleg egyjátékos, botokkal (16 a 16 ellen).
+hogy az ellenséges hátországban egyszerre mind a három zászlóját kitűzze. Mindenki a saját hátországában éled, ami az előretolt fronttal együtt előrébb tolódik (homokzsákos drónkezelő-állások csak az eredeti hátországban vannak). A beszivárgók számának különbsége tolja a közös frontot; akihez közelebb kerül, annál lassabb az újraéledés, és zászlót csak az tűzhet ki, akinek a javára eltolódott. Jelenleg egyjátékos, botokkal (16 a 16 ellen).
 Minden játékosnál négy tárgy van (1–4): kés, pisztoly, géppuska, 3 kézigránát; az értékeik a `src/config.ts` `WEAPONS` és `NADE` részében állíthatók.
 A házak, falak, homokzsákok, roncsok és fák szétlőhetők és szétrobbanthatók, a robbanások krátert vájnak a talajba (`BREAK` a `src/config.ts`-ben).
 A pálya szélein földutak futnak, mentükön motorkerékpárok állnak (`bike` a `src/config.ts`-ben): ketten ülhetnek rájuk, gyorsabbak a gyalogosnál, de mindig lassabbak a drónnál.
@@ -45,4 +45,4 @@ npm run update
 
 A megváltozott `update/` mappát a `main` ágra kell feltölteni. Új teljes csomag csak akkor kell, ha a `desktop/main.cjs` vagy az Electron változik.
 
-Ellenőrzések: `node test/drone.ts` (a drón szabályai), `node test/attack.ts` (a front mozgása, vetődés), `node test/weapons.ts` (a fegyverek szabályai), `node test/bikes.ts` és `node test/bikes.cjs <mappa>` (motorok és földutak), `node test/weather.ts` és `node test/weather.cjs <mappa>` (eső és köd), `node test/destroy.ts` (a rombolás szabályai), `node test/destroy.cjs <mappa>` (a rombolás képei), `node test/items.cjs <mappa>` (tárgyak a képernyőn), `xvfb-run -a node test/updater.cjs <program>` (a frissítő).
+Ellenőrzések: `node test/drone.ts` (a drón szabályai), `node test/attack.ts` (a front és az éledési hely mozgása), `node test/weapons.ts` (a fegyverek szabályai), `node test/bikes.ts` és `node test/bikes.cjs <mappa>` (motorok és földutak), `node test/weather.ts` és `node test/weather.cjs <mappa>` (eső és köd), `node test/destroy.ts` (a rombolás szabályai), `node test/destroy.cjs <mappa>` (a rombolás képei), `node test/items.cjs <mappa>` (tárgyak a képernyőn), `xvfb-run -a node test/updater.cjs <program>` (a frissítő).

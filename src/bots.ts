@@ -119,7 +119,7 @@ export class Brain {
   think(dt: number): Cmd {
     const c = this.cmd, s = this.s
     this.t += dt; this.alarm -= dt; this.calm -= dt; this.sideT -= dt; this.rethink -= dt; this.bikeCd -= dt
-    c.mx = c.mz = c.up = 0; c.dive = c.fire = c.ads = c.sprint = c.jump = c.use = c.reload = c.drone = false
+    c.mx = c.mz = c.up = 0; c.fire = c.ads = c.sprint = c.jump = c.use = c.reload = c.drone = false
     if (s.role === 'op' && this.operator(dt)) return c
     this.foot(dt)
     return c
@@ -137,12 +137,6 @@ export class Brain {
       c.ads = s.weapon === 4 && s.draw <= 0 && (!s.cook || s.cook < this.nadeHold); c.stance = 0
       if (s.mag[4] < this.nadeLeft) this.nadeT = 0
       return
-    }
-    // becsapódó drón vagy gránát elől oldalra vetődik
-    for (const d of w.drones) if (d.team !== s.team && !d.landed) {
-      const l = dist(d.pos, s.pos); if (l > 13 || s.diveCd > 0) continue
-      const cl = -(d.vel.x * (d.pos.x - s.pos.x) + d.vel.y * (d.pos.y - s.pos.y) + d.vel.z * (d.pos.z - s.pos.z)) / Math.max(1, l)
-      if (cl > 9 && w.rand() < dt * 1.6 * this.skill) { c.dive = true; c.mx = w.rand() < 0.5 ? 1 : -1; c.stance = 2; return }
     }
     for (const g of w.grenades) if (dist(g.pos, s.pos) < 9 && dist(g.pos, s.pos) > 0.1) { c.mz = 1; c.sprint = true; this.turn(yawTo(g.pos, s.pos), 0, dt, 10); return } // menekülés
     // 1. ellenséges katona
@@ -400,8 +394,8 @@ export class Brain {
     for (const q of w.soldiers) if (q.team !== s.team && w.time - s.seen[q.id] < 1.5) foe = true
     if (foe) return false
     // vissza a fedezékbe, aztán indítás
-    const post = T.posts.filter(p => p.team === s.team).reduce((a, b) => (dist2(a, s.pos) < dist2(b, s.pos) ? a : b))
-    if (dist2(post, s.pos) > 5) { if (this.goal || !this.route.length) { this.goal = null; this.route = path(w, s.pos, { x: post.x, y: 0, z: post.z + side(s.team) * 1.5 }, 0, 1) } c.stance = 0; this.follow(dt); return true }
+    const post = s.camp ?? T.posts.filter(p => p.team === s.team).reduce((a, b) => (dist2(a, s.pos) < dist2(b, s.pos) ? a : b)), back = s.camp ? 0 : 1.5
+    if (dist2(post, s.pos) > 5) { if (this.goal || !this.route.length) { this.goal = null; this.route = path(w, s.pos, { x: post.x, y: 0, z: post.z + side(s.team) * back }, 0, 1) } c.stance = 0; this.follow(dt); return true }
     this.goal = null; this.route = []
     c.stance = 1
     this.turn(this.t * 0.7, 0, dt, 2)

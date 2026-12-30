@@ -11,8 +11,8 @@ export const C = {
   flags: 3,          // zászlóhelyek száma egy-egy hátországban
 
   walk: 3.6, sprint: 6.2, crouch: 2.0, prone: 0.95,
-  // Vetődés: ennyi mp múlva ismételhető, sebesség, a repülés ideje; utána `safe` ideig a repesz csak töredékét sebzi (near: közvetlen közelről, far: 4 m-től)
-  dive: { wait: 5, speed: 9.5, time: 0.5, safe: 0.4, near: 0.95, far: 0.4 },
+  // Leugrás mozgó motorról: a repülés sebessége és ideje
+  tumble: { speed: 9.5, time: 0.5 },
   // Motorkerékpár. road, off: végsebesség földúton / terepen (a drón mindig gyorsabb); reach: innen lehet felszállni; roll: sofőr nélkül eddig gurul;
   // crash: ekkora sebességű ütközésnél bukik; back: a felrobbant motor pótlási ideje; lost: ennyi ideig elhagyva új helyre kerül
   bike: { count: 12, road: 20, off: 12, accel: 6.5, brake: 13, reach: 2.6, roll: 4.5, crash: 8, radius: 0.5, back: 50, lost: 100 },
