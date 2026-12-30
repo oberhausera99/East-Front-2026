@@ -65,7 +65,7 @@ export class Hud {
     else if (e.t === 'boom' && me.mode === 'foot' && me.role === 'op' && me.alive) { /* a drónvesztést az üzenet a cd-ből mutatja */ }
     else if (e.t === 'attack') {
       const mine = e.team === me.team
-      this.say(e.breach ? (mine ? 'Betörtünk! Tűzzétek ki a zászlókat' : 'Betörtek hozzánk! Verjétek vissza őket') : mine ? 'Ellentámadás! Most mi támadunk' : 'Az ellenség támad: védekezzetek!', 4)
+      this.say(e.breach ? (mine ? 'Betörtünk az ellenség hátországába!' : 'Betörtek a hátországunkba!') : mine ? 'A front az ellenség felé tolódott: kitűzhetitek a zászlókat' : 'Visszaszorítanak minket: lassabban éledünk újra', 4)
     } else if (e.t === 'flag') {
       const s = this.w.score(), mine = e.who.team === me.team
       this.say(e.flag.up ? (mine ? `Zászló kitűzve: ${s[me.team]} / ${C.flags}` : `Az ellenség zászlót tűzött ki: ${s[1 - me.team]} / ${C.flags}`) : mine ? 'Ellenséges zászló eltávolítva' : 'Levették egy zászlónkat', 3.5)
@@ -104,7 +104,7 @@ export class Hud {
     }
     for (const q of w.soldiers) {
       if (!q.alive || q === me) continue
-      if (q.team === me.team) { dot(q.pos, 3, TEAM[q.team].css); if (names) { g.font = `600 ${12 * u}px "Saira Condensed",sans-serif`; g.textAlign = 'left'; g.lineWidth = 3 * u; g.strokeStyle = '#14160f'; g.strokeText(q.name, X(q.pos) + 6 * u, Y(q.pos) + 4 * u); g.fillText(q.name, X(q.pos) + 6 * u, Y(q.pos) + 4 * u) } } else if (this.known(q, 1.5) || this.radio(q) || w.exposed(q)) dot(q.pos, 4, TEAM[q.team].css)
+      if (q.team === me.team) { dot(q.pos, 3, TEAM[q.team].css); if (names) { g.font = `600 ${12 * u}px "Saira Condensed",sans-serif`; g.textAlign = 'left'; g.lineWidth = 3 * u; g.strokeStyle = '#14160f'; g.strokeText(q.name, X(q.pos) + 6 * u, Y(q.pos) + 4 * u); g.fillText(q.name, X(q.pos) + 6 * u, Y(q.pos) + 4 * u) } } else if (this.known(q, 1.5) || this.radio(q)) dot(q.pos, 4, TEAM[q.team].css)
     }
     for (const d of w.drones) {
       if (d.team !== me.team && dist2(d.pos, me.pos) > 110) continue
@@ -162,7 +162,7 @@ export class Hud {
       if (!fly) for (const q of w.drones) if (!q.falling && q.team === me.team) { const l = dist(q.pos, cp); if (l < 200) tag(q.pos, 0.6, 'Saját drón', l) }
       if (!d) for (const f of w.flags) {
         const l = dist2(f.pos, me.pos), lock = !f.up && f.home !== me.team && !w.canUse(me, f); if ((!lock && !w.canUse(me, f)) || l > (lock ? 60 : 320)) continue
-        const p = proj(f.pos, 6.2); if (p) { font(15); out(lock ? 'Csak támadáskor tűzhető ki' : `${f.home === me.team ? 'Vedd le' : 'Tűzd ki'} · ${Math.round(l)} m`, p.x, Math.max(p.y, 150), lock ? '#cfc8b3' : '#ffe9a8') }
+        const p = proj(f.pos, 6.2); if (p) { font(15); out(lock ? 'Előbb toljátok el a frontot' : `${f.home === me.team ? 'Vedd le' : 'Tűzd ki'} · ${Math.round(l)} m`, p.x, Math.max(p.y, 150), lock ? '#cfc8b3' : '#ffe9a8') }
       }
     }
     // drón kamerakép: célkeretek
@@ -206,13 +206,13 @@ export class Hud {
     const sc = w.score(), t = Math.max(0, C.matchTime - w.time); $('clock').textContent = `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`
     const ph = w.day.k > 0.5 ? w.day.j : w.day.i; const wet = w.day.rain > 0.15 ? 'eső' : w.day.fog > 0.15 ? 'köd' : ''
     $('phase').textContent = DAY[ph].name + (wet ? `, ${wet}` : '')
-    const mineA = w.att === me.team, left = Math.ceil(C.push - (w.time - w.breachT)), at = w.att < 0 ? 'Kezdőroham' : w.breachT < 0 ? (mineA ? 'Támadunk' : 'Védekezünk') : (mineA ? 'Betörtünk' : 'Betörtek hozzánk') + (left > 0 ? ` · erősítés még ${left} mp` : ' · nincs több erősítés')
-    if ($('att').textContent !== at) $('att').textContent = at; $('att').style.color = w.att < 0 ? '' : TEAM[w.att].css
+    const fr = Math.round(w.front[me.team] / 10) * 10, lag = Math.round(fr < 0 ? w.wait(me.team, me.nextRole, true) : w.wait((1 - me.team) as Team, 'inf')), at = Math.abs(fr) < 20 ? 'Kiegyenlített front' : fr > 0 ? `Front: +${fr} m · ellenséges utánpótlás ${lag} mp` : `Front: −${-fr} m · újraéledésed ${lag} mp`
+    if ($('att').textContent !== at) $('att').textContent = at; $('att').style.color = Math.abs(fr) < 20 ? '' : TEAM[fr > 0 ? me.team : 1 - me.team].css
     if (wet !== this.wet) { if (wet) this.say(wet === 'eső' ? 'Eleredt az eső: a drónok rosszabbul látnak' : 'Leszállt a köd: a drónok rosszabbul látnak', 4); else this.say(this.wet === 'eső' ? 'Elállt az eső' : 'Felszállt a köd', 3); this.wet = wet }
     if (ph !== this.phase) { this.phase = ph; if (ph === 4) this.say('Beesteledett: nehezebb észrevenni, a hőkamera is gyenge', 4); if (ph === 0) this.say('Megvirradt', 3) }
     for (const [id, n] of [['sA', sc[me.team]], ['sB', sc[1 - me.team]]] as const) [...$(id).children].forEach((e, i) => e.classList.toggle('on', i < n))
     $('bHp').style.width = clamp(me.hp, 0, 100) + '%'; $('bHp').style.background = me.hp < 40 ? '#ff5f3c' : ''
-    $('bSt').style.width = (me.stamina / C.stamina) * 100 + '%'; $('bSt').style.opacity = me.winded ? '.4' : '1'
+    $('bSt').style.width = (1 - me.diveCd / C.dive.wait) * 100 + '%'; $('bSt').style.opacity = me.diveCd > 0 ? '.4' : '1'
     const vis = clamp(w.visibility(me) / 1.6, 0.03, 1); $('bVis').style.width = vis * 100 + '%'; $('bVis').style.background = vis > 0.55 ? '#ff5f3c' : vis > 0.25 ? '#e8c25a' : '#9cc07a'
     $('stat').hidden = !me.alive || fly; $('ammo').hidden = !me.alive || fly; $('osd').hidden = !fly || !d
     const wp = me.weapon; $('aN').textContent = wp === 1 ? '' : String(me.mag[wp]); $('aR').textContent = wp === 2 || wp === 3 ? `/ ${me.res[wp]}` : ''

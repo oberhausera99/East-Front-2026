@@ -11,26 +11,27 @@ export const C = {
   flags: 3,          // zászlóhelyek száma egy-egy hátországban
 
   walk: 3.6, sprint: 6.2, crouch: 2.0, prone: 0.95,
-  stamina: 9,
-  // Vetődés: ára az állóképességből, sebesség, a repülés ideje; utána `safe` ideig a repesz csak töredékét sebzi (near: közvetlen közelről, far: 4 m-től)
-  dive: { cost: 4.5, speed: 9.5, time: 0.5, safe: 0.4, near: 0.95, far: 0.4 },
+  // Vetődés: ennyi mp múlva ismételhető, sebesség, a repülés ideje; utána `safe` ideig a repesz csak töredékét sebzi (near: közvetlen közelről, far: 4 m-től)
+  dive: { wait: 5, speed: 9.5, time: 0.5, safe: 0.4, near: 0.95, far: 0.4 },
   marshSpeed: 0.6, forestSpeed: 0.88,
 
   hp: 100, regenDelay: 8, regen: 12,
-  // A gyalogosok átlagos előrejutása mozgatja az újraéledési vonalat: (átlag - frontLag) * frontPush, legfeljebb frontMax méter.
-  // Mindig csak az egyik fél támad. breach: ilyen mélyen számít betörésnek; push: a betörés után eddig jön erősítés; march: ennyi idő alatt kell betörni;
-  // quiet: ennyi ideig nincs bent senki, és a támadás összeomlott; attackMax: ennyi után mindenképp fordul a kocka
-  breach: 270, push: 200, march: 260, quiet: 8, attackMax: 300, respawnDef: 30, guards: 3, guardSpawn: 220,   // respawnDef: a betörést elszenvedő fél gyalogosai ennyi idő után élednek
-  frontLag: 40, frontPush: 1, frontMax: 450, frontCount: 600, frontRate: 0.1,   // frontCount: egy katona legfeljebb ennyivel számít bele
+  // A közös frontvonalat a beszivárgók tolják: (bejutott támadók - náluk bent lévők) * frontStep méter, legfeljebb frontMax.
+  frontStep: 110, frontMax: 500, frontRate: 0.08, radioFade: 6,   // radioFade: a front visszahúzódásakor ennyi m/s-mal csökken a drónok hatótávja
+  plant: 40,                         // ennyire kell áttolni a frontot, hogy zászlót lehessen kitűzni
+  march: 1.9,                        // a saját vonalak mögött futva, harcon kívül ennyivel gyorsabb a menetelés
+  guardBack: 0.8, guardEven: 0.4,    // ennyi botot rendelnek védekezni betörőnként visszaszorítva / máskor
+  wave: 4, gather: 90,               // ennyi bot gyűlik össze a roham előtt, ennyire az ellenséges hátországtól
+  guards: 1,                         // ennyi védő áll közvetlenül a zászlóknál
   switchTime: 3,                     // újraéledés szerepváltás után gyalogosként (kezelőként ilyenkor is respawnOp)
-  respawnInf: 6, respawnOp: 25, spawnShield: 3,
+  respawnInf: 6, respawnOp: 25, lagInf: 100, lagOp: 25, lagYou: 30,   // lag: teljesen visszaszorítva ennyivel lassabb az újraéledés (lagYou: a játékosnak legfeljebb ennyivel)
+   spawnShield: 3,
 
   recoil: [0.0085, 0.0034, 0.0019],              // felrúgás állva / guggolva / hasalva, radián lövésenként
   spread: [0.024, 0.0105, 0.006],               // szórás állva / guggolva / hasalva
 
   droneSpeed: 27, droneTurbo: 38, droneAccel: 2.4, droneHp: 75, droneRadius: 0.36,   // kicsi célpont; a géppuska pontosan 3 találattal szedi le
   battery: 110, droneReload: 0, botDroneWait: 15,   // új drón azonnal építhető; a botok ennyit várnak
-  launchBack: 25, launchUp: 9,       // a drón a frontvonalról indul: ennyivel mögötte, ilyen magasan
   goggles: 0.6,
   landSpeed: 6.5, motion: 45,        // ennél lassabban leszállva nem robban; ilyen közel jelzi a mozgást a földről
   signalFade: 60, signalLost: 220,   // ennyivel a frontvonalon túl gyengül / szakad meg a jel

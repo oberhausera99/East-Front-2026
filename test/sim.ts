@@ -22,7 +22,7 @@ for (let n = 0; n < N; n++) {
       if (s.role === 'op' && Math.abs(s.pos.z) < C.zone) throw new Error('operátor elhagyta a zónát')
       if (s.alive && s.role === 'inf' && s.pos.z * (s.team ? 1 : -1) < -C.zone && !inside.has(s.id)) { inside.add(s.id); cross++ }
     }
-    for (const d of w.drones) if (d.pos.z * (d.team ? 1 : -1) < -C.signalLost - 25 - Math.max(0, w.front[d.team])) throw new Error('drón túl messze')
+    for (const d of w.drones) if (!d.falling && d.pos.z * (d.team ? 1 : -1) < -C.signalLost - 25 - w.radio[d.team]) throw new Error('drón túl messze')
   }
   wins[w.winner === -1 ? 2 : w.winner]++
   console.log(`meccs ${n}: ${(w.time / 60).toFixed(1)} perc, állás ${w.score().join('-')}, győztes ${w.winner}, fák ${w.terrain.trees.length}`)

@@ -37,7 +37,7 @@ const spot10 = (t: number, hot: boolean) => { w.time = t; const q = launch(); pl
   if (hot) { cmds.set(op.id, { ...emptyCmd(), use: true }); run(3); assert(q.thermal) } cmds.set(op.id, { ...emptyCmd(), use: hot }); q.aw.fill(0); let n = 0; while (q.aw[me.id] < 1 && n < 900) { run(1); n++ } if (q.alive) w.detonate(q); return +(n / 30).toFixed(1) }
 const t = { 'dél kamera': spot10(160, false), 'dél hőkép': spot10(160, true), 'este kamera': spot10(610, false), 'este hőkép': spot10(610, true) }
 console.log('észlelésig eltelt mp (30 = nem látta meg):', t); assert(t['dél hőkép'] < t['dél kamera'] && t['este hőkép'] > t['dél hőkép'] * 3)
-{ op.droneCd = 0; const q = launch(); assert(Math.abs(q.pos.z) < 60 && Math.abs(q.pos.z - op.pos.z) > 400, 'a frontvonalról indul: ' + q.pos.z); w.detonate(q); assert.equal(op.droneCd, 0, 'azonnal építhető új drón') }
+{ op.droneCd = 0; const q = launch(); assert(Math.hypot(q.pos.x - op.pos.x, q.pos.z - op.pos.z) < 12, 'a kezelőtől indul: ' + q.pos.z); w.detonate(q); assert.equal(op.droneCd, 0, 'azonnal építhető új drón') }
 op.droneCd = 0; const z = launch(); w.detonate(z); let wait = 0; while (op.droneCd > 0) { run(1); wait++ } // óvatos leszállás a talaj közeléből és magasról is, pihenés, mozgásjelzés, felszállás; gyors becsapódás viszont robban
 for (const [h, vy] of [[3, 0], [25, -10]]) {
   const q = launch(); me.alive = false; Object.assign(q.pos, { x: spot.x, z: spot.z, y: T.height(spot.x, spot.z) + h }); q.vel.x = q.vel.z = 0; q.vel.y = vy
@@ -49,7 +49,7 @@ for (const [h, vy] of [[3, 0], [25, -10]]) {
 { const q = launch(); Object.assign(q.pos, { x: spot.x, z: spot.z, y: T.height(spot.x, spot.z) + 25 }); cmds.set(op.id, { ...emptyCmd(), mz: 1, pitch: -1.4 }); run(90); assert(!q.alive, 'gyors becsapódás'); cmds.set(op.id, emptyCmd()) }
 console.log('leszállás, pihenés, mozgásjelzés, felszállás rendben')
 // szerepváltás élve és az előretolt újraéledés
-{ place(me); w.switchRole(me, 'op'); assert(!me.alive); w.spawn(me); assert(me.role === 'op' && Math.abs(me.pos.z) > C.zone); w.switchRole(me, 'inf'); w.front[0] = 300; w.spawn(me); assert(me.role === 'inf' && me.pos.z > 250 && me.pos.z <= 300, 'előretolt éledés ' + me.pos.z); console.log('szerepváltás, előretolt éledés rendben') }
+{ place(me); w.switchRole(me, 'op'); assert(!me.alive); w.spawn(me); assert(me.role === 'op' && Math.abs(me.pos.z) > C.zone); w.switchRole(me, 'inf'); w.spawn(me); assert(me.role === 'inf' && me.pos.z < -C.zone, 'hátországi éledés ' + me.pos.z); console.log('szerepváltás, hátországi éledés rendben') }
 // a hátországban is öl; kezelő átváltásakor a drón azonnal zuhan; ház: ajtó átjárható, fal nem, a tető véd
 { op.alive = true; op.hp = 100; me.hp = 100; me.alive = true; const h = T.houses.find(q => q.z > C.zone)!, dr = h.doors[1], put = (k: number, side = 0) => { place(me); Object.assign(me.pos, { x: dr.x + dr.nx * k + dr.nz * side, z: dr.z + dr.nz * k + dr.nx * side, y: h.y }) }
   const walk = (side: number) => { put(3, side); cmds.set(me.id, { ...emptyCmd(), mz: 1, yaw: Math.atan2(dr.nx, dr.nz) }); run(50); cmds.set(me.id, emptyCmd()); return !!T.inside(me.pos, -0.3) }
