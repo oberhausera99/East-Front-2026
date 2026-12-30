@@ -4,7 +4,7 @@ Belső nézetes 3D háborús játék böngészőben. Két csapat próbál átjut
 hogy az ellenséges hátországban egyszerre mind a három zászlóját kitűzze. Mindenki a saját hátországában éled, ami az előretolt fronttal együtt előrébb tolódik (homokzsákos drónkezelő-állások csak az eredeti hátországban vannak). A beszivárgók számának különbsége tolja a közös frontot; akihez közelebb kerül, annál lassabb az újraéledés, annál tovább tart levennie a zászlókat, és zászlót csak az tűzhet ki, akinek a javára eltolódott. A 12. perctől végjáték: a kitűzött zászló nem vehető le, és a 20. perc után is a harmadik zászlóig megy a meccs. Jelenleg egyjátékos, botokkal (16 a 16 ellen).
 Minden játékosnál négy tárgy van (1–4): kés, pisztoly, géppuska, 3 kézigránát; az értékeik a `src/config.ts` `WEAPONS` és `NADE` részében állíthatók.
 A házak, falak, homokzsákok, roncsok és fák szétlőhetők és szétrobbanthatók, a robbanások krátert vájnak a talajba (`BREAK` a `src/config.ts`-ben).
-A pálya szélein földutak futnak, mentükön motorkerékpárok állnak (`bike` a `src/config.ts`-ben): ketten ülhetnek rájuk, gyorsabbak a gyalogosnál, de mindig lassabbak a drónnál. Térfelenként van egy platós kocsi is (`truck`): vezető, anyósülés, a platón bárhányan, ők lőhetnek is.
+A pálya szélein földutak futnak, mentükön motorkerékpárok állnak (`bike` a `src/config.ts`-ben): ketten ülhetnek rájuk, gyorsabbak a gyalogosnál, de mindig lassabbak a drónnál. Térfelenként van egy platós kocsi is (`truck`): vezető, anyósülés, a platón bárhányan, ők lőhetnek is. Az álló járművek a fronttal együtt tolódnak. A drónkezelő is vezethet és utazhat, de csak a hátország széléig; utasként menet közben is indíthat drónt.
 
 ## Futtatás
 

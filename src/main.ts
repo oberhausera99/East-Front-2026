@@ -62,7 +62,7 @@ for (const id of ['team', 'role', 'diff'] as const) $(id).addEventListener('clic
   const v = b.dataset.v!
   if (id === 'team') pick.team = Number(v) as Team; else if (id === 'role') pick.role = v as Role; else pick.diff = Number(v)
 })
-$('keys').innerHTML = [['', 'Gyalogos'], ['WASD, egér', 'mozgás, nézelődés'], ['1 2 3 4, görgő', 'kés, pisztoly, géppuska, kézigránát'], ['Q', 'előző tárgy'], ['Bal / jobb gomb', 'lövés, szúrás / célzás'], ['Jobb gomb gránáttal', 'tartva kibiztosítja és egyre messzebbre céloz, elengedve eldobja'], ['Shift', 'futás'], [desktop ? 'Ctrl nyomva' : 'C', 'guggolás, kisebb visszarúgással'], ['X', 'hasalás, a legkisebb visszarúgással'], ['Szóköz', 'ugrás, felállás'], ['E nyomva', 'zászló kitűzése vagy levétele'], ['E járműnél', 'beszállás (a kocsinál a volánhoz, az anyósülésre vagy a platóra, ahol épp állsz), kiszállás, menet közben leugrás'], ['Járművön', 'W gáz, S fék és tolatás, A és D kormány; a motor utasa és a platón ülők lőhetnek'], ['V járművön', 'külső vagy belső nézet'], ['R', 'tárazás'],
+$('keys').innerHTML = [['', 'Gyalogos'], ['WASD, egér', 'mozgás, nézelődés'], ['1 2 3 4, görgő', 'kés, pisztoly, géppuska, kézigránát'], ['Q', 'előző tárgy'], ['Bal / jobb gomb', 'lövés, szúrás / célzás'], ['Jobb gomb gránáttal', 'tartva kibiztosítja és egyre messzebbre céloz, elengedve eldobja'], ['Shift', 'futás'], [desktop ? 'Ctrl nyomva' : 'C', 'guggolás, kisebb visszarúgással'], ['X', 'hasalás, a legkisebb visszarúgással'], ['Szóköz', 'ugrás, felállás'], ['E nyomva', 'zászló kitűzése vagy levétele'], ['E járműnél', 'beszállás (a kocsinál a volánhoz, az anyósülésre vagy a platóra, ahol épp állsz), kiszállás, menet közben leugrás'], ['Járművön', 'W gáz, S fék és tolatás, A és D kormány; a motor utasa és a platón ülők lőhetnek'], ['F járművön', 'drónkezelőként utasként is indíthatsz drónt'], ['V járművön', 'külső vagy belső nézet'], ['R', 'tárazás'],
   ['', 'Drónkezelő'], ['F', 'drón indítása, kilépés gyalogos módba'], ['W, egér', 'repülés arra, amerre nézel'], [desktop ? 'Szóköz / Ctrl' : 'Szóköz / C', 'emelkedés / süllyedés'], ['Shift', 'turbó, jobban meríti az akkut'], ['Bal gomb', 'robbantás'], [desktop ? 'Ctrl nyomva' : 'C nyomva', 'a talaj közelében óvatos leszállás'], ['E', 'hőkamera ki és be, jobban meríti az akkut'],
   ['', 'Általános'], ['T kétszer', 'szerepváltás menet közben'], ['M / Tab', 'térkép / eredmények'], ['N', 'hang ki és be'], ['Esc', 'szünet'], ...(desktop ? [['F11', 'teljes képernyő']] : [])].map(([a, b]) => (a ? `<b>${a}</b><span>${b}</span>` : `<h3>${b}</h3>`)).join('')
 if (matchMedia('(pointer: coarse)').matches) { input.setupTouch($('touch')); document.body.classList.add('touch') }
@@ -131,7 +131,7 @@ function frame(now: number) {
       wasFlying = flying; input.flying = flying; input.sens = !flying && input.cmd().ads && (me.weapon === 2 || me.weapon === 3) ? 0.55 : 1
       if (me.alive && me.weapon === 4 && !me.mag[4] && !me.cook && input.weapon === 4) input.pick(me.mag[3] + me.res[3] > 0 ? 3 : 2)
       if (me.tumble > 0 && input.stance !== 2) input.stance = 2 // motorról leugorva hasalva marad
-      if (me.bike && me.alive) { // a tekintet együtt fordul a motorral
+      if (me.bike && me.alive && me.mode === 'foot') { // a tekintet együtt fordul a motorral
         if (rideYaw !== null) input.yaw += me.bike.yaw - rideYaw
         else if (me.bike.driver === me) input.yaw = me.bike.yaw
         rideYaw = me.bike.yaw; input.stance = me.bike.bed.includes(me) && input.stance ? 1 : 0

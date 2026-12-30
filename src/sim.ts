@@ -72,6 +72,7 @@ export type Ev =
   | { t: 'spawn'; who: Soldier }
   | { t: 'launch'; who: Soldier }
   | { t: 'tumble'; who: Soldier }
+  | { t: 'border'; who: Soldier }
   | { t: 'bike'; bike: Bike; who: Soldier | null; what: 'on' | 'off' | 'fall' | 'boom' }
   | { t: 'attack'; team: Team; breach: boolean }
   | { t: 'end' }
@@ -181,13 +182,13 @@ export class World {
     this.front[0] += (goal - this.front[0]) * Math.min(1, dt * C.frontRate); this.front[1] = -this.front[0]; this.pushed += this.front[0] * dt
     for (const t of [0, 1]) this.radio[t] = Math.max(0, this.front[t], this.radio[t] - C.radioFade * dt)
     // a határ körül nem ugrál: megszerezni plant, elveszíteni a fele alatt lehet
-    const f = this.front[0], was = this.att, att: Team | -1 = f > C.plant ? 0 : f < -C.plant ? 1 : was !== -1 && this.front[was] > C.plant / 2 ? was : -1
+    const f = this.front[0], was = this.att, need = C.plant * clamp(1 - (this.time - C.matchTime) / 480, 0.1, 1), att: Team | -1 = f > need ? 0 : f < -need ? 1 : was !== -1 && this.front[was] > need / 2 ? was : -1 // hosszabbításban egyre kisebb fölény is elég
     if (att !== this.att) { this.att = att; if (att !== -1) this.events.push({ t: 'attack', team: att, breach: false }) }
     if (this.tick % 30 === 0) for (const t of [0, 1] as Team[]) {
       if (this.deep(t, C.zone)) { if (this.time - this.broke[t] > 40) this.events.push({ t: 'attack', team: t, breach: true }); this.broke[t] = this.time }
       this.assign(t)
-      const near = this.deep(t, C.zone - C.gather - 40), wave = this.time > C.matchTime ? 2 : C.wave // hosszabbításban már ketten is rohamoznak
-      this.assault[t] = this.att === t && near >= (this.assault[t] ? Math.min(2, wave - (wave < 3 ? 1 : 0)) : wave)
+      const near = this.deep(t, C.zone - C.gather - 40), wave = this.time > C.matchTime + 300 ? 1 : this.time > C.matchTime ? 2 : C.wave // hosszabbításban már ketten, aztán egyedül is rohamoznak
+      this.assault[t] = this.att === t && near >= (this.assault[t] ? Math.max(1, wave - 1) : wave)
     }
   }
   /** Annyi bot véd, amennyi betörő indokolja: visszaszorítva szinte mindenki, nyomulás közben csak néhányan. */
@@ -195,7 +196,7 @@ export class World {
     const sd = side(t), foes = this.deep((1 - t) as Team), up = !this.late && this.flags.some(f => f.home === t && f.up), n = foes * (this.att === 1 - t ? C.guardBack : C.guardEven)
     const men = this.soldiers.filter(s => s.team === t && s.role === 'inf' && s.alive && !s.human && s.pos.z * sd > 0)
       .sort((a, b) => (b.pos.z * sd + (this.defenders.has(b.id) ? 150 : 0)) - (a.pos.z * sd + (this.defenders.has(a.id) ? 150 : 0)))
-    const want = Math.ceil(Math.min(this.time > C.matchTime ? C.guardMax / 2 : C.guardMax, Math.max(n, up ? 3 : 0)))
+    const want = Math.ceil(Math.min(this.time > C.matchTime ? Math.max(1, C.guardMax / 2 - (this.time - C.matchTime) / 120) : C.guardMax, Math.max(n, up ? 3 : 0)))
     for (const s of this.soldiers) if (s.team === t) this.defenders.delete(s.id)
     for (const s of men.slice(0, want)) this.defenders.add(s.id)
   }
@@ -333,6 +334,13 @@ export class World {
   /** Ki nyerne, ha most járna le az idő: több zászló, egyenlőségnél az, aki a meccs során többet tolta előre a frontot. */
   lead(): Team | -1 { const [a, b] = this.score(), f = this.pushed; return a !== b ? (a > b ? 0 : 1) : f > 0 ? 0 : f < 0 ? 1 : -1 }
 
+  /** A drónkezelő járművel sem hagyhatja el a hátországot: ha ő vezet, a jármű a határon megáll, utasként ott leszáll. */
+  private border(s: Soldier, b: Bike) {
+    const sd = side(s.team), out = this.base(s.team) + 2 - b.pos.z * sd, v = Math.cos(b.yaw) * b.speed * sd // v > 0: kifelé tart
+    if (b.driver === s) { if (v > 0.05 && out > -v * v / 14) b.speed *= out > 0 ? 0 : 0.85; return }
+    if (out > 0 && v > 0.05) { const k = b.speed; b.speed = 0; this.bikes.leave(s, 'off'); b.speed = k; this.events.push({ t: 'border', who: s }) }
+  }
+
   private control(s: Soldier, c: Cmd, dt: number) {
     s.shield = Math.max(0, s.shield - dt); s.droneCd = Math.max(0, s.droneCd - dt); s.fireCd -= dt;
     s.bloom = Math.max(0, s.bloom - dt * 2.5)
@@ -341,8 +349,10 @@ export class World {
     s.droneKey = c.drone
     if (s.role === 'op' && press) {
       if (s.mode === 'drone') this.leaveDrone(s)
-      else if (s.droneCd <= 0 && s.ground && !s.cook) { s.mode = 'drone'; s.goggles = C.goggles; s.speed = 0; s.useFlag = -1; s.use = 0; s.reload = 0; s.stance = 1 }
+      else if (s.droneCd <= 0 && s.ground && !s.cook && s.bike?.driver !== s) { // járműről utasként is indíthat, vezetés közben nem
+        s.mode = 'drone'; s.goggles = C.goggles; s.speed = 0; s.useFlag = -1; s.use = 0; s.reload = 0; s.stance = 1 }
     }
+    if (s.bike && s.role === 'op') this.border(s, s.bike)
     if (s.mode === 'drone') { s.speed = 0; this.pilot(s, c, dt); return }
     s.yaw = c.yaw; s.pitch = clamp(c.pitch, -1.5, 1.5)
     // E: motorra fel és le (zászlónál a zászlóé az elsőbbség)

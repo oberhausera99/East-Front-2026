@@ -120,6 +120,10 @@ export class Brain {
     const c = this.cmd, s = this.s
     this.t += dt; this.alarm -= dt; this.calm -= dt; this.sideT -= dt; this.rethink -= dt; this.bikeCd -= dt
     c.mx = c.mz = c.up = 0; c.fire = c.ads = c.sprint = c.jump = c.use = c.reload = c.drone = false
+    if (s.role === 'op' && s.mode === 'foot') {
+      if (s.bike) { this.foot(dt); return c }
+      if (this.rideT > 0) { const sd = side(s.team); s.camp = { x: s.pos.x, y: 0, z: sd * Math.max(s.pos.z * sd, this.w.base(s.team) + 35) }; this.w.terrain.push(s.camp, 0.5, 2); this.rideT = 0; this.bikeCd = 90; this.want = null; this.route = []; this.goal = null } // ahová vitték, ott táboroz
+    }
     if (s.role === 'op' && this.operator(dt)) return c
     this.foot(dt)
     return c
@@ -228,21 +232,22 @@ export class Brain {
     }
     if (this.bikeCd > 0 || s.pos.z * sd < Math.max(150, 230 - w.front[s.team])) return false
     this.bikeCd = 1 + w.rand()
-    let bd = 95
+    let bd = s.role === 'op' ? 230 : 95
     for (const b of w.bikes.list) if (b.alive && w.bikes.seat(b, s)) {
       const l = dist2(b.pos, s.pos), going = w.soldiers.filter(q => q !== s && q.alive && q.brain.want === b).length
-      if (l + (b.driver ? 25 : 0) > bd || going + crew(b).length >= (b.truck ? 7 : 2) || (b.driver && (Math.abs(b.speed) > 1 || l > 35))) continue
+      if (l + (b.driver ? 25 : 0) > bd || going + crew(b).length >= (b.truck ? 7 : 2) || (b.driver && (Math.abs(b.speed) > 1 || l > 35 || s.role === 'op'))) continue
       bd = l + (b.driver ? 25 : 0); this.want = b
     }
     if (!this.want) return false
-    this.seekT = 30; this.route = []; return true
+    this.seekT = s.role === 'op' ? 75 : 30; this.route = []; return true
   }
   /** Le kell-e szállni: drón vagy ellenfél közeleg, vagy innen már gyalog, rejtve jobb. */
   private bail(b: Bike): 'now' | 'stop' | null {
-    const { s, w } = this, sd = side(s.team), deep = -b.pos.z * sd
+    const { s, w } = this, sd = side(s.team), deep = -b.pos.z * sd, op = s.role === 'op' && b.driver === s
     for (const d of w.drones) if (d.team !== s.team && !d.landed && dist(d.pos, s.pos) < 32) { const l = dist(d.pos, s.pos), cl = -(d.vel.x * (d.pos.x - s.pos.x) + d.vel.y * (d.pos.y - s.pos.y) + d.vel.z * (d.pos.z - s.pos.z)) / Math.max(1, l); if (cl > 10 && (s.id + d.id) % 4 < 3 * this.skill) return 'now' }
     if (this.alarm > 3) return 'now'
     for (const q of w.soldiers) if (q.team !== s.team && q.alive && w.time - s.seen[q.id] < 1 && dist(q.pos, s.pos) < 90) return 'stop'
+    if (op) return -deep < w.base(s.team) + 65 ? 'stop' : null // a drónkezelő a hátország elejéig megy
     return deep > Math.max(-50, w.front[s.team] - 110) || w.defenders.has(s.id) ? 'stop' : null
   }
   private drive(b: Bike, dt: number) {
@@ -394,9 +399,12 @@ export class Brain {
     let foe = false
     for (const q of w.soldiers) if (q.team !== s.team && w.time - s.seen[q.id] < 1.5) foe = true
     if (foe) return false
+    if (this.want && this.seek(dt)) { c.stance = 0; return true }
     // vissza a fedezékbe, aztán indítás
     const post = s.camp ?? T.posts.filter(p => p.team === s.team).reduce((a, b) => (dist2(a, s.pos) < dist2(b, s.pos) ? a : b)), back = s.camp ? 0 : 1.5
     if (dist2(post, s.pos) > 5) { if (this.goal || !this.route.length) { this.goal = null; this.route = path(w, s.pos, { x: post.x, y: 0, z: post.z + side(s.team) * back }, 0, 1) } c.stance = 0; this.follow(dt); return true }
+    // ha a front messze előrement, járművel utánamegy
+    if (s.pos.z * side(s.team) > w.base(s.team) + 150 && this.wait < 0.3 && this.seek(dt)) { c.stance = 0; return true }
     this.goal = null; this.route = []
     c.stance = 1
     this.turn(this.t * 0.7, 0, dt, 2)

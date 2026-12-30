@@ -63,6 +63,7 @@ export class Hud {
       if (e.victim === me) this.killer = k ? (k === me ? 'Felrobbantottad magad' : `${k.name} ${BY[e.how]}${e.head ? ' (fejlövés)' : ''}`) : e.how === 'switch' ? 'Szerepváltás' : e.how === 'bike' ? 'Járműbaleset' : ''
     } else if (e.t === 'down') { this.line(e.by === me ? 'Lelőttél egy drónt' : `${e.by.name} lelőtt egy drónt`, TEAM[e.by.team].css); if (e.by === me) this.say('Drón lelőve, vigyázz, ahol becsapódik!', 2); if (e.drone.owner === me) this.say('Lelőtték a drónodat', 2.5) }
     else if (e.t === 'lost' && e.drone.owner === me) this.say(e.why === 'battery' ? 'Lemerült a drón' : 'Megszakadt a jel', 2.5)
+    else if (e.t === 'border') { if (e.who === me) this.say('Drónkezelőként itt le kell szállnod: vége a hátországnak', 2.5) }
     else if (e.t === 'boom' && me.mode === 'foot' && me.role === 'op' && me.alive) { /* a drónvesztést az üzenet a cd-ből mutatja */ }
     else if (e.t === 'attack') {
       const mine = e.team === me.team
@@ -230,7 +231,7 @@ export class Hud {
     $('stat').hidden = !me.alive || fly; $('ammo').hidden = !me.alive || fly; $('osd').hidden = !fly || !d
     const wp = me.weapon; $('aN').textContent = wp === 1 ? '' : String(me.mag[wp]); $('aR').textContent = wp === 2 || wp === 3 ? `/ ${me.res[wp]}` : ''
     ;[...$('slots').children].forEach((e, i) => { const n = i + 1; e.classList.toggle('on', n === wp); e.classList.toggle('out', n > 1 && me.mag[n] + me.res[n] <= 0) })
-    $('aT').textContent = me.reload > 0 ? 'Tárazás…' : wp === 4 && !me.cook ? 'Tartsd nyomva a jobb gombot' : wp > 1 && me.mag[wp] + me.res[wp] <= 0 ? 'Nincs lőszer' : me.role === 'op' ? (me.droneCd > 0 ? `Új drón: ${Math.ceil(me.droneCd)} mp` : 'Drón kész [F]') : ''
+    $('aT').textContent = me.reload > 0 ? 'Tárazás…' : wp === 4 && !me.cook ? 'Tartsd nyomva a jobb gombot' : wp > 1 && me.mag[wp] + me.res[wp] <= 0 ? 'Nincs lőszer' : me.role === 'op' ? (me.droneCd > 0 ? `Új drón: ${Math.ceil(me.droneCd)} mp` : me.bike?.driver === me ? 'Drón kész, de vezetés közben nem indítható' : 'Drón kész [F]') : ''
     if (d) {
       const T = w.terrain
       $('oBat').textContent = `Akku ${Math.ceil((d.battery / C.battery) * 100)}%`; $('oBat').style.color = d.battery < 20 ? '#ff7a5c' : ''
@@ -262,7 +263,7 @@ export class Hud {
     const f = me.alive && !fly && !me.bike ? w.flags.find(q => dist2(q.pos, me.pos) < C.flagRadius && w.canUse(me, q)) : null
     const mk = me.alive && !fly && !f && me.ground ? (me.bike ?? w.bikes.near(me)) : null
     $('use').hidden = !f && !mk; $('useB').parentElement!.hidden = !f; $('use').classList.toggle('ride', !!me.bike)
-    if (mk) $('useT').textContent = me.bike ? `${Math.round(Math.abs(mk.speed) * 3.6)} km/h · ${mk.driver === me ? 'W A S D: vezetés' : mk.driver ? `${mk.driver.name} vezet` : 'nincs sofőr'} · E: ${Math.abs(mk.speed) < 4 ? 'leszállás' : 'leugrás'} · V: ${view3 ? 'belső' : 'külső'} nézet` : `E: ${mk.truck ? { driver: 'beszállás a volánhoz', rider: 'beszállás az anyósülésre', bed: 'felmászás a platóra' }[w.bikes.which(mk, me)] : mk.driver ? `felülsz ${mk.driver.name} mögé` : 'motorra szállás'}`
+    if (mk) $('useT').textContent = me.bike ? `${Math.round(Math.abs(mk.speed) * 3.6)} km/h · ${mk.driver === me ? me.role === 'op' && w.base(me.team) - mk.pos.z * side(me.team) > -6 ? 'Drónkezelőként eddig mehetsz' : 'W A S D: vezetés' : mk.driver ? `${mk.driver.name} vezet` : 'nincs sofőr'} · E: ${Math.abs(mk.speed) < 4 ? 'leszállás' : 'leugrás'} · V: ${view3 ? 'belső' : 'külső'} nézet` : `E: ${mk.truck ? { driver: 'beszállás a volánhoz', rider: 'beszállás az anyósülésre', bed: 'felmászás a platóra' }[w.bikes.which(mk, me)] : mk.driver ? `felülsz ${mk.driver.name} mögé` : 'motorra szállás'}`
     if (f) { $('useT').textContent = me.useFlag >= 0 ? (f.up ? 'Zászló levétele…' : 'Zászló kitűzése…') : `Tartsd nyomva az E gombot: ${f.up ? 'zászló levétele' : 'zászló kitűzése'}`; $('useB').style.width = (me.use / w.need(f)) * 100 + '%' }
     $('dead').hidden = me.alive
     if (!me.alive) {

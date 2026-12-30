@@ -30,11 +30,12 @@ export class Bikes {
   }
   /** Véletlen hely az egyik út mentén, a motor saját térfelén. */
   private place(b: Bike) {
+    const [lo, hi] = this.band(b)
     const { w } = this, T = w.terrain, sd = side(b.home); let best = T.roads[0][0], bs = -1e9, yaw = 0
-    for (let t = 0; t < 30; t++) {
+    for (let t = 0, n = 0; t < 400 && n < 30; t++) {
       const L = T.roads[Math.floor(w.rand() * T.roads.length)], i = 1 + Math.floor(w.rand() * (L.length - 2)), p = L[i]
-      if (p.z * sd < (b.truck ? C.zone - 20 : 120)) continue
-      let s = w.rand() * 30 + (p.z * sd > C.zone - 60 ? 25 : 0) // többségük a hátországi utakon
+      const z = p.z * sd; if (z < lo || z > hi) continue
+      n++; let s = w.rand() * 30 + (z > w.base(b.home) - 60 ? 25 : 0) // többségük a hátországi utakon
       for (const o of this.list) if (o !== b && o.alive) s += Math.min(0, dist2(o.pos, p) - 110)
       for (const q of w.soldiers) if (q.alive && q.human) s += Math.min(0, dist2(q.pos, p) - 70) // nem a játékos szeme előtt
       const y = Math.atan2(L[i - 1].x - L[i + 1].x, L[i - 1].z - L[i + 1].z), at = v3(p.x + Math.cos(y) * 2.6, p.y, p.z - Math.sin(y) * 2.6)
@@ -47,9 +48,22 @@ export class Bikes {
     if (b.truck) this.tilt(b, 1)
   }
 
+  /** Milyen messze állhat a pálya közepétől a saját oldal felé: a sáv a fronttal együtt tolódik, előre és hátra is. */
+  band(b: Bike): [number, number] {
+    const f = this.w.front[b.home], edge = this.w.base(b.home)
+    return [b.truck ? edge - 20 : Math.min(120 - f, C.zone - 20), Math.min(edge + 230, C.zone + C.safe)]
+  }
+  /** A fronttól lemaradt vagy túl közel került álló járművet átviszi a mostani sávba, ha senki sincs a közelében. */
+  private follow(b: Bike) {
+    const [lo, hi] = this.band(b), z = b.pos.z * side(b.home); if (z > lo - 50 && z < hi + 50) return false
+    const near = (p: V3, r: number) => dist2(p, b.pos) < r
+    if (this.w.soldiers.some(s => s.alive && near(s.pos, s.human ? 160 : 50)) || this.w.drones.some(d => near(d.pos, 160))) return false
+    this.place(b); return true
+  }
+
   /** Melyik motorra szállhatna fel most: üresre sofőrnek, társ mögé utasnak. */
   near(s: Soldier): Bike | null {
-    if (s.role !== 'inf' || s.bike || !s.alive) return null
+    if (s.bike || !s.alive) return null
     let best: Bike | null = null, bd = C.bike.reach
     for (const b of this.list) if (b.alive && this.seat(b, s) && Math.abs(b.pos.y - s.pos.y) < 2) { const d = this.gap(b, s.pos) * (b.truck ? C.bike.reach / C.truck.reach : 1); if (d < bd) { bd = d; best = b } }
     return best
@@ -149,6 +163,7 @@ export class Bikes {
       const K = spec(b), c = b.driver ? this.cmd.get(b.id) : undefined, p = b.pos
       if (!b.driver && !b.rider && !b.bed.length) {
         b.idle += dt // az elhagyott jármű helyett idővel új kerül az út mellé
+        if (!b.used && b.idle > 5) { if (this.follow(b)) continue; b.idle = 0 }
         if (b.used && b.idle > K.lost && !w.soldiers.some(s => s.human && s.alive && dist2(s.pos, p) < 90)) { this.place(b); continue }
         if (!b.speed && b.ground) { p.y = T.floor(p); b.steer = 0; if (!b.truck) b.lean = 0; b.free = 0; continue }
       }
