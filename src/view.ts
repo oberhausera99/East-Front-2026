@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { C, TEAM, WEAPONS } from './config.ts'
 import { SUB, clamp, lerp, rng, smooth, type Box, type Break, type House, type Terrain, type V3 } from './terrain.ts'
 import { angDiff, eyeH, type Drone, type Ev, type Soldier, type World } from './sim.ts'
-import { bev, box, cyl, droneRig, hand, itemGeos, leafMat, leafyGeos, limb, mat, merge, part, soldierRig, treeGeos, type DroneRig, type Rig } from './models.ts'
+import { bev, bikeRig, box, cyl, droneRig, hand, itemGeos, leafMat, leafyGeos, limb, mat, merge, part, soldierRig, treeGeos, type BikeRig, type DroneRig, type Rig } from './models.ts'
 import { WET, detailed, groundMat, textures } from './textures.ts'
 import { QUALITY, type Quality } from './post.ts'
 
@@ -109,6 +109,7 @@ export class View {
     this.grass = this.makeGrass(); this.setQuality(q)
     for (const q of w.soldiers) this.rigs.push(this.newRig(q))
     this.pop = new Float32Array(w.soldiers.length)
+    for (const b of w.bikes.list) { const r = bikeRig(); this.scene.add(r.root); this.bikes.push(r); this.tip.push(b.down ? 1 : 0) }
     for (const f of w.flags) this.flags.push(this.flag(f.pos))
     const tg = new THREE.BoxGeometry(0.035, 0.035, 1).translate(0, 0, 0.5), tm = new THREE.MeshBasicMaterial({ color: 0xffd98a, fog: false })
     for (let i = 0; i < 48; i++) { const m = new THREE.Mesh(tg, tm); m.visible = false; m.frustumCulled = false; s.add(m); this.tracers.push({ m, life: 0 }) }
@@ -120,6 +121,23 @@ export class View {
     const fist = new THREE.Mesh(merge([hand(0, -0.045, 0.035, 1), limb([0.03, -0.05, 0.07], [0.12, -0.25, 0.5], 0.04, 0.058, sleeve, 12), limb([0.031, -0.053, 0.078], [0.038, -0.068, 0.108], 0.044, 0.046, 0x2c2a24, 12)]), mat)
     this.heldArms = [arms, fist]
     this.gun.add(g, arms, fist, this.muzzle); this.cam.add(this.gun); s.add(this.cam)
+  }
+
+  private bikes: BikeRig[] = []; private tip: number[] = []; private dust = 0
+  private updateBikes(dt: number) {
+    const w = this.w, T = w.terrain, cam = this.cam.position
+    w.bikes.list.forEach((b, i) => {
+      let r = this.bikes[i]
+      if (r.burnt === b.alive) { this.scene.remove(r.root); r = this.bikes[i] = bikeRig(!b.alive); this.scene.add(r.root); if (b.alive) this.tip[i] = 0 }
+      const l = Math.hypot(b.pos.x - cam.x, b.pos.z - cam.z); r.root.visible = l < 480; if (!r.root.visible) return
+      this.tip[i] = lerp(this.tip[i], b.down ? 1 : 0, Math.min(1, dt * 7)); const k = this.tip[i], idle = !b.driver && !b.rider && !b.speed && !b.down
+      r.root.position.set(b.pos.x, b.pos.y + k * 0.1, b.pos.z); r.root.rotation.set(b.pitch, b.yaw, 0, 'YXZ')
+      r.lean.rotation.z = lerp(idle ? 0.16 : b.lean, 1.42, k); r.fork.rotation.y = -b.steer * 0.45 * (1 - k) * lerp(1, 0.35, Math.min(1, Math.abs(b.speed) / 14)) + (idle ? 0.35 : k * 0.5)
+      for (const q of r.wheels) q.rotation.x = -b.dist / 0.34
+      const v = Math.abs(b.speed)
+      if (v > 5 && l < 260 && b.ground && w.day.rain < 0.4 && Math.random() < dt * v * 1.1) this.fx.add(b.pos.x + Math.sin(b.yaw) * 0.9, b.pos.y + 0.2, b.pos.z + Math.cos(b.yaw) * 0.9, (Math.random() - 0.5) * 1.5, 0.9, (Math.random() - 0.5) * 1.5, 1.8, 0.4, 2.4, 0xa3937a, T.roadGap(b.pos.x, b.pos.z) < 4 ? 0.4 : 0.2)
+      if (!b.alive && l < 300 && Math.random() < dt * 9) this.fx.add(b.pos.x, b.pos.y + 0.5, b.pos.z, 0.5, 1.8, 0.2, 3, 0.4, 2.6, 0x2a2623, 0.5)
+    })
   }
 
   private newRig(q: Soldier) { const r = soldierRig(q.team, q.role === 'op'); r.root.userData.role = q.role; this.scene.add(r.root); return r }
@@ -139,14 +157,14 @@ export class View {
     this.gn = normals; this.gc = colors; this.gw = weights
     const m = groundMat()
     for (let J = 0; J < nz - 1; J += CH) for (let I = 0; I < nx - 1; I += CH) {
-      const w = Math.min(CH, nx - 1 - I), d = Math.min(CH, nz - 1 - J), pos: number[] = [], nor: number[] = [], co: number[] = [], wt: number[] = [], idx: number[] = [], at = new Map<number, number>()
+      const w = Math.min(CH, nx - 1 - I), d = Math.min(CH, nz - 1 - J), pos: number[] = [], nor: number[] = [], co: number[] = [], wt: number[] = [], rd: number[] = [], idx: number[] = [], at = new Map<number, number>()
       for (let j = 0; j <= d; j++) for (let i = 0; i <= w; i++) {
         const k = (J + j) * nx + I + i, x = x0 + (I + i) * cell, z = z0 + (J + j) * cell
-        pos.push(x, T.h[k], z); nor.push(normals[k * 3], normals[k * 3 + 1], normals[k * 3 + 2]); co.push(colors[k * 3], colors[k * 3 + 1], colors[k * 3 + 2]); wt.push(weights[k * 3], weights[k * 3 + 1], weights[k * 3 + 2])
+        pos.push(x, T.h[k], z); nor.push(normals[k * 3], normals[k * 3 + 1], normals[k * 3 + 2]); co.push(colors[k * 3], colors[k * 3 + 1], colors[k * 3 + 2]); wt.push(weights[k * 3], weights[k * 3 + 1], weights[k * 3 + 2]); rd.push(...this.lane(k))
         if (i < w && j < d) { const a = j * (w + 1) + i, b = a + 1, c2 = a + w + 1; at.set(k, idx.length); idx.push(a, c2, b, b, c2, c2 + 1) }
       }
       const q = new THREE.BufferGeometry()
-      q.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); q.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); q.setAttribute('color', new THREE.Float32BufferAttribute(co, 3)); q.setAttribute('aW', new THREE.Float32BufferAttribute(wt, 3)); q.setIndex(idx)
+      q.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); q.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); q.setAttribute('color', new THREE.Float32BufferAttribute(co, 3)); q.setAttribute('aW', new THREE.Float32BufferAttribute(wt, 3)); q.setAttribute('aR', new THREE.Float32BufferAttribute(rd, 2)); q.setIndex(idx)
       const mesh = new THREE.Mesh(q, m); mesh.receiveShadow = true; this.scene.add(mesh); this.land.push({ mesh, at, cells: new Set(), fine: null })
     }
   }
@@ -299,8 +317,10 @@ export class View {
     const { nx } = this.w.terrain, per = Math.ceil((nx - 1) / CHUNK)
     for (const k of cells) { const c = Math.floor(Math.floor(k / nx) / CHUNK) * per + Math.floor((k % nx) / CHUNK); this.land[c].cells.add(k); this.torn.add(c) }
   }
+  /** Egy rácspont földút-adatai a talaj árnyalójának: előjeles távolság és jelenlét. */
+  private lane(k: number): [number, number] { const o = this.w.terrain.off[k]; return [clamp(o, -14, 14), Math.abs(o) < 9 ? 1 : 0] }
   private regrade(c: number) {
-    const T = this.w.terrain, L = this.land[c], { nx, cell, x0, z0 } = T, pos: number[] = [], nor: number[] = [], co: number[] = [], wt: number[] = [], idx: number[] = [], S1 = SUB + 1, st = cell / SUB
+    const T = this.w.terrain, L = this.land[c], { nx, cell, x0, z0 } = T, pos: number[] = [], nor: number[] = [], co: number[] = [], wt: number[] = [], rd: number[] = [], idx: number[] = [], S1 = SUB + 1, st = cell / SUB
     const index = L.mesh.geometry.index!, N = new THREE.Vector3(), col3 = new THREE.Color(), dirt = new THREE.Color()
     for (const k of L.cells) {
       const at = L.at.get(k); if (at !== undefined) { for (let q = 0; q < 6; q++) index.setX(at + q, 0); index.needsUpdate = true; L.at.delete(k) }
@@ -311,12 +331,12 @@ export class View {
         const tri = (A: Float32Array, m: number) => { const B = A[(k + 1) * 3 + m], D = A[(k + nx) * 3 + m], q = fx + fz < 1 ? A[k * 3 + m] : A[(k + nx + 1) * 3 + m]; return fx + fz < 1 ? q + (B - q) * fx + (D - q) * fz : q + (D - q) * (1 - fx) + (B - q) * (1 - fz) }
         pos.push(x, T.height(x, z), z)
         N.set(tri(this.gn, 0), tri(this.gn, 1), tri(this.gn, 2)); N.x -= (T.pit(x + 0.4, z) - T.pit(x - 0.4, z)) / 0.8; N.z -= (T.pit(x, z + 0.4) - T.pit(x, z - 0.4)) / 0.8; N.normalize(); nor.push(N.x, N.y, N.z)
-        const w = clamp(Math.abs(d) * 7, 0, 1); col3.setRGB(tri(this.gc, 0), tri(this.gc, 1), tri(this.gc, 2)); dirt.copy(P.mud).lerp(P.dark, smooth(0.1, 0.8, -d)).multiplyScalar(0.85 + ((a * 7 + b * 13 + k) % 5) * 0.06); col3.lerp(dirt, w); co.push(col3.r, col3.g, col3.b); wt.push(lerp(tri(this.gw, 0), 1, w), tri(this.gw, 1), tri(this.gw, 2))
+        const w = clamp(Math.abs(d) * 7, 0, 1); col3.setRGB(tri(this.gc, 0), tri(this.gc, 1), tri(this.gc, 2)); dirt.copy(P.mud).lerp(P.dark, smooth(0.1, 0.8, -d)).multiplyScalar(0.85 + ((a * 7 + b * 13 + k) % 5) * 0.06); col3.lerp(dirt, w); co.push(col3.r, col3.g, col3.b); wt.push(lerp(tri(this.gw, 0), 1, w), tri(this.gw, 1), tri(this.gw, 2)); { const [r0, m0] = this.lane(fx + fz < 1 ? k : k + nx + 1), [r1, m1] = this.lane(k + 1), [r2, m2] = this.lane(k + nx), p = fx + fz < 1 ? fx : 1 - fz, q = fx + fz < 1 ? fz : 1 - fx; rd.push(r0 + (r1 - r0) * p + (r2 - r0) * q, (m0 + (m1 - m0) * p + (m2 - m0) * q) * (1 - w)) }
         if (a < SUB && b < SUB) { const p = v0 + b * S1 + a; idx.push(p, p + S1, p + 1, p + 1, p + S1, p + S1 + 1) }
       }
     }
     const g = new THREE.BufferGeometry()
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(co, 3)); g.setAttribute('aW', new THREE.Float32BufferAttribute(wt, 3)); g.setIndex(idx)
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(co, 3)); g.setAttribute('aW', new THREE.Float32BufferAttribute(wt, 3)); g.setAttribute('aR', new THREE.Float32BufferAttribute(rd, 2)); g.setIndex(idx)
     if (L.fine) { L.fine.geometry.dispose(); L.fine.geometry = g } else { L.fine = new THREE.Mesh(g, L.mesh.material); L.fine.receiveShadow = true; this.scene.add(L.fine) }
   }
   private updateBroken(dt: number) {
@@ -385,6 +405,7 @@ export class View {
       if (J.near.some(h => Math.abs(x - h.x) < h.hw + 0.35 && Math.abs(z - h.z) < h.hd + 0.35)) continue
       const f = T.sample(T.forest, x, z), m = T.sample(T.marsh, x, z), dirt = T.sample(T.dirt, x, z)
       if (a < dirt * 1.2 || b < f * 0.6 || Math.abs(T.pit(x, z)) > 0.04) continue
+      const rg = T.roadGap(x, z); if (rg < 2.5 && (rg > 0.4 || b > 0.45) && a < 0.96) continue // a keréknyomban nem nő fű
       const y = T.height(x, z); if (y < -0.5) continue
       const h = (m > 0.4 ? 1.45 : f > 0.5 ? 0.5 : 0.85) * (0.6 + b * 0.65) * (0.8 + 0.35 * T.noise(x / 9, z / 9, 72)), t = a * 40, w = 0.95 + b * 0.5, k = J.n * 16
       M[k] = Math.cos(t) * w; M[k + 1] = 0; M[k + 2] = -Math.sin(t) * w; M[k + 3] = 0; M[k + 4] = 0; M[k + 5] = h; M[k + 6] = 0; M[k + 7] = 0; M[k + 8] = Math.sin(t) * w; M[k + 9] = 0; M[k + 10] = Math.cos(t) * w; M[k + 11] = 0; M[k + 12] = x; M[k + 13] = y; M[k + 14] = z; M[k + 15] = 1
@@ -482,6 +503,7 @@ export class View {
       this.flash.position.set(x, y + 1, z); this.flash.intensity = 900
       this.shake = Math.max(this.shake, clamp(1.4 - this.cam.position.distanceTo(new THREE.Vector3(x, y, z)) / 45, 0, 1))
     } else if (e.t === 'break') this.smash(e.b)
+    else if (e.t === 'bike') { const p = e.bike.pos; if (e.what === 'fall' || e.what === 'boom') for (let i = 0; i < 12; i++) fx.add(p.x + r(), p.y + 0.3, p.z + r(), r() * 5, 1.5 + Math.random() * 2, r() * 5, 1.3, 0.3, 2, 0x8f8069, 0.5) }
     else if (e.t === 'slash') { if (e.who === me) this.swing = 1 }
     else if (e.t === 'kill' && e.how !== 'switch') for (let i = 0; i < 5; i++) fx.add(e.victim.pos.x, e.victim.pos.y + 1, e.victim.pos.z, r() * 2, r() * 2, r() * 2, 0.5, 0.2, 0.9, 0x5a2a22, 0.6)
     else if (e.t === 'spawn') { const i = e.who.id; if (this.rigs[i].root.userData.role !== e.who.role) { this.scene.remove(this.rigs[i].root); this.rigs[i] = this.newRig(e.who) } this.rigs[i].fall = 0; if (e.who === me) this.eyeY = 1.65 }
@@ -505,11 +527,12 @@ export class View {
       } else if (me.alive) {
         this.eyeY = lerp(this.eyeY, eyeH[me.stance], Math.min(1, dt * 9))
         this.bobT = me.step * 2.1
-        const b = Math.min(1, me.speed / 5)
+        const bk = me.bike, b = bk ? 0 : Math.min(1, me.speed / 5)
         cam.position.set(me.pos.x, me.pos.y + this.eyeY + Math.sin(this.bobT * 2) * 0.035 * b, me.pos.z)
+        if (bk) { const j = Math.abs(bk.speed) / 20 * (T.roadGap(bk.pos.x, bk.pos.z) < 3 ? 0.5 : 1); cam.position.y += (bk.driver === me ? -0.2 : 0.22) + Math.sin(this.time.value * 31) * 0.012 * j + Math.sin(this.time.value * 17) * 0.014 * j; if (bk.driver !== me) { cam.position.x += Math.cos(bk.yaw) * 0.26; cam.position.z -= Math.sin(bk.yaw) * 0.26 } }
         // vetődéskor a kép a mozgás irányába dől
         const lean = me.dive > 0 ? Math.sin((1 - me.dive / C.dive.time) * Math.PI) : 0, sideways = me.dx * Math.cos(me.yaw) - me.dz * Math.sin(me.yaw)
-        cam.rotation.set(me.pitch, me.yaw, Math.sin(this.bobT) * 0.006 * b - sideways * lean * 0.4, 'YXZ')
+        cam.rotation.set(me.pitch, me.yaw, Math.sin(this.bobT) * 0.006 * b - sideways * lean * 0.4 + (bk ? bk.lean * 0.55 : 0), 'YXZ')
       } else {
         r.fall = Math.min(1, r.fall); const a = this.time.value * 0.15
         const x = me.pos.x + Math.sin(a) * 6, z = me.pos.z + Math.cos(a) * 6
@@ -527,9 +550,9 @@ export class View {
     // géppuska a kézben
     this.kick *= Math.exp(-dt * 18)
     const foot = !!me && me.alive && me.mode === 'foot'
-    this.gun.visible = foot
+    this.gun.visible = foot && me.bike?.driver !== me
     if (foot) {
-      const k = this.ads, b = Math.min(1, me.speed / 5) * (1 - k * 0.8), run = me.speed > 4.8 ? 1 : 0, rl = me.reload > 0 ? Math.sin(Math.min(1, (WEAPONS[me.weapon].reload - me.reload) / 0.4, me.reload / 0.4) * 1.57) : 0
+      const k = this.ads, b = me.bike ? 0 : Math.min(1, me.speed / 5) * (1 - k * 0.8), run = me.speed > 4.8 && !me.bike ? 1 : 0, rl = me.reload > 0 ? Math.sin(Math.min(1, (WEAPONS[me.weapon].reload - me.reload) / 0.4, me.reload / 0.4) * 1.57) : 0
       this.gun.position.set(lerp(0.21, 0, k) + Math.cos(this.bobT) * 0.014 * b, lerp(-0.2, -0.185, k) + Math.sin(this.bobT * 2) * 0.012 * b - rl * 0.17, lerp(-0.46, -0.62, k) + this.kick * 0.045)
       this.gun.rotation.set(this.kick * 0.03 + rl * 0.5, run * 0.55, rl * 0.6)
       const wi = me.weapon, small = wi !== 3, dr = me.draw / WEAPONS[wi].draw, cook = me.cook ? Math.min(1, me.cook * 3) : 0
@@ -550,8 +573,8 @@ export class View {
       r.root.visible = !far && !(s === me && s.alive && !drone)
       if (!r.root.visible) return
       r.root.position.set(s.pos.x, s.pos.y, s.pos.z)
-      if (s === me || r.root.rotation.y === 0) r.root.rotation.y = s.yaw; else r.root.rotation.y += angDiff(s.yaw, r.root.rotation.y) * Math.min(1, dt * 12)
-      const k = Math.min(1, dt * 9), run = Math.min(1, s.speed / 5), sw = Math.sin(s.step * 2.1) * 0.75 * run, st = s.alive ? s.stance : 0, B = r.body
+      if (s.bike?.driver === s) r.root.rotation.y = s.bike.yaw; else if (s === me || r.root.rotation.y === 0) r.root.rotation.y = s.yaw; else r.root.rotation.y += angDiff(s.yaw, r.root.rotation.y) * Math.min(1, dt * 12)
+      const k = Math.min(1, dt * 9), run = s.bike ? 0 : Math.min(1, s.speed / 5), sw = Math.sin(s.step * 2.1) * 0.75 * run, st = s.alive ? s.stance : 0, B = r.body
       r.fall = lerp(r.fall, s.alive ? 0 : 1, Math.min(1, dt * 6))
       this.pop[i] = lerp(this.pop[i], st, k)
       const c = clamp(this.pop[i], 0, 1), p = clamp(this.pop[i] - 1, 0, 1)
@@ -559,11 +582,15 @@ export class View {
       const bend = c * (1 - p)
       r.legL.rotation.x = sw * (1 - p * 0.6) + bend * 1.25; r.legR.rotation.x = -sw * (1 - p * 0.6) - bend * 0.55; r.legL.scale.y = 1 - bend * 0.42; r.legR.scale.y = 1 - bend * 0.3
       r.torso.rotation.x = -0.05 - run * 0.16 - bend * 0.12
-      const flying = s.mode === 'drone'
+      r.legL.rotation.z = r.legR.rotation.z = 0
+      if (s.bike) { // ülve: térd előre, láb a lábtartón
+        B.position.y = -0.03; B.rotation.z = s.bike.lean; r.legL.rotation.x = r.legR.rotation.x = 0.75; r.legL.rotation.z = -0.32; r.legR.rotation.z = 0.32; r.legL.scale.y = r.legR.scale.y = 0.72; r.torso.rotation.x = s.bike.driver === s ? -0.32 : -0.05
+      }      const flying = s.mode === 'drone'
       const gm = r.gun as THREE.Mesh; if (gm.geometry !== this.items[s.weapon]) gm.geometry = this.items[s.weapon]!
-      r.gun.visible = !flying; r.pad.visible = flying
+      r.gun.visible = !flying && s.bike?.driver !== s; r.pad.visible = flying
       r.gun.rotation.x = p * 1.5 + (s.alive ? clamp(s.pitch, -0.8, 0.9) : 0); r.gun.position.y = 0.32 + p * 0.45
     })
+    this.updateBikes(dt)
     // drónok
     const live = new Set<number>()
     for (const d of w.drones) {

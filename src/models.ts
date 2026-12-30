@@ -128,6 +128,32 @@ export function soldierRig(team: Team, op: boolean): Rig {
   return { root, body, legL, legR, torso, gun, pad, fall: 0 }
 }
 
+export type BikeRig = { root: THREE.Group; lean: THREE.Group; fork: THREE.Group; wheels: THREE.Object3D[]; body: THREE.Mesh; burnt: boolean }
+const wheelGeo = (c: number) => merge([part(new THREE.TorusGeometry(0.29, 0.055, 8, 24).rotateY(Math.PI / 2), 0x17191c, 0, 0, 0, 0, 0, 0, true), part(new THREE.TorusGeometry(0.235, 0.012, 5, 22).rotateY(Math.PI / 2), c, 0, 0, 0, 0, 0, 0, true), cyl(0.05, 0.05, 0.13, 10, c, 0, 0, 0, 0, Math.PI / 2),
+  ...Array.from({ length: 9 }, (_, i) => cyl(0.004, 0.004, 0.47, 4, c, 0, 0, 0, i * Math.PI / 9)), ...Array.from({ length: 16 }, (_, i) => { const a = i * Math.PI / 8; return box(0.1, 0.025, 0.045, 0x17191c, 0, Math.sin(a) * 0.338, Math.cos(a) * 0.338, -a + Math.PI / 2) })])
+/** Terepmotor; a két kerék érintkezési pontja között van az origó, -z felé néz. burnt: kiégett roncs. */
+export function bikeRig(burnt = false): BikeRig {
+  const root = new THREE.Group(), lean = new THREE.Group(), fork = new THREE.Group(); root.add(lean)
+  const P = burnt ? 0x2a2320 : 0x55603c, M = burnt ? 0x352a24 : 0x43474c, Q = burnt ? 0x1d1816 : 0x8f8f86, T = burnt ? 0x141110 : 0x2c2a28
+  const mesh = (k: string, f: () => THREE.BufferGeometry) => { const m = new THREE.Mesh(memo(k + burnt, f), mat); m.castShadow = true; return m }
+  const body = mesh('bike', () => merge([
+    bev(0.2, 0.3, 0.3, M, 0, 0.44, -0.05), cyl(0.075, 0.085, 0.2, 10, M, 0, 0.66, -0.12, -0.25), ...[0, 1, 2, 3].map(i => box(0.2, 0.012, 0.19, Q, 0, 0.6 + i * 0.042, -0.11 - i * 0.008, -0.25)), cyl(0.09, 0.09, 0.24, 14, Q, 0, 0.42, 0.04, 0, Math.PI / 2),
+    limb([0, 0.93, -0.5], [0, 0.4, -0.22], 0.026, 0.026, P, 8), limb([0, 0.93, -0.48], [0, 0.84, 0.05], 0.028, 0.024, P, 8), limb([0, 0.84, 0.05], [0, 0.42, 0.2], 0.024, 0.024, P, 8), limb([0.09, 0.8, 0.3], [0.09, 0.42, 0.16], 0.016, 0.016, P, 6), limb([-0.09, 0.8, 0.3], [-0.09, 0.42, 0.16], 0.016, 0.016, P, 6),
+    part(new THREE.SphereGeometry(0.17, 16, 10).scale(0.85, 0.75, 1.5), P, 0, 0.9, -0.2, 0.12, 0, 0, true), cyl(0.03, 0.03, 0.02, 10, Q, 0, 1.03, -0.24), bev(0.24, 0.1, 0.86, T, 0, 0.87, 0.42, 0.02, 0, 0, 0.35), bev(0.18, 0.03, 0.5, P, 0, 0.79, 0.72, 0.2),
+    limb([0.1, 0.36, 0.16], [0.1, 0.34, 0.68], 0.022, 0.018, M, 7), limb([-0.1, 0.36, 0.16], [-0.1, 0.34, 0.68], 0.022, 0.018, M, 7), limb([0.12, 0.76, 0.5], [0.12, 0.38, 0.62], 0.028, 0.02, Q, 8), limb([-0.12, 0.76, 0.5], [-0.12, 0.38, 0.62], 0.028, 0.02, Q, 8),
+    limb([0.11, 0.6, -0.2], [0.16, 0.34, 0.02], 0.022, 0.026, Q, 8), limb([0.16, 0.34, 0.02], [0.17, 0.5, 0.78], 0.04, 0.05, Q, 10), box(0.5, 0.025, 0.05, M, 0, 0.32, 0.08), box(0.46, 0.022, 0.04, M, 0, 0.4, 0.46), bev(0.1, 0.24, 0.32, 0x5b5a45, -0.2, 0.68, 0.7, 0, 0, 0, 0.25), box(0.09, 0.05, 0.03, 0x7a2018, 0, 0.8, 0.98), box(0.17, 0.12, 0.01, Q, 0, 0.7, 0.99, 0.2)]))
+  const front = mesh('bikeF', () => merge([
+    limb([0.085, 0.42, -0.06], [0.085, -0.33, -0.31], 0.024, 0.021, Q, 8), limb([-0.085, 0.42, -0.06], [-0.085, -0.33, -0.31], 0.024, 0.021, Q, 8), box(0.24, 0.03, 0.08, M, 0, 0.41, -0.05), box(0.22, 0.03, 0.07, M, 0, 0.24, -0.11),
+    limb([0, 0.45, -0.04], [0.2, 0.5, 0], 0.013, 0.013, M, 7), limb([0, 0.45, -0.04], [-0.2, 0.5, 0], 0.013, 0.013, M, 7), limb([0.2, 0.5, 0], [0.4, 0.49, 0.08], 0.013, 0.013, M, 7), limb([-0.2, 0.5, 0], [-0.4, 0.49, 0.08], 0.013, 0.013, M, 7), limb([0.28, 0.5, 0.03], [0.41, 0.49, 0.085], 0.021, 0.021, T, 9), limb([-0.28, 0.5, 0.03], [-0.41, 0.49, 0.085], 0.021, 0.021, T, 9),
+    limb([0.26, 0.5, -0.02], [0.4, 0.48, 0.02], 0.006, 0.006, Q, 5), limb([-0.26, 0.5, -0.02], [-0.4, 0.48, 0.02], 0.006, 0.006, Q, 5), limb([0.2, 0.5, 0], [0.26, 0.68, -0.02], 0.005, 0.005, M, 5), limb([-0.2, 0.5, 0], [-0.26, 0.68, -0.02], 0.005, 0.005, M, 5), cyl(0.055, 0.055, 0.012, 12, Q, 0.27, 0.7, -0.02, Math.PI / 2), cyl(0.055, 0.055, 0.012, 12, Q, -0.27, 0.7, -0.02, Math.PI / 2),
+    cyl(0.1, 0.075, 0.12, 14, M, 0, 0.33, -0.2, Math.PI / 2), cyl(0.088, 0.088, 0.015, 14, burnt ? 0x141110 : 0xd5d8da, 0, 0.33, -0.265, Math.PI / 2), cyl(0.045, 0.045, 0.04, 12, 0x15171a, 0, 0.47, -0.1, 0.5),
+    part(new THREE.CylinderGeometry(0.4, 0.4, 0.13, 14, 1, true, -0.75, 1.5).rotateZ(Math.PI / 2).rotateX(-Math.PI / 2), P, 0, -0.33, -0.31)]))
+  fork.position.set(0, 0.67, -0.4); fork.add(front)
+  const w1 = mesh('bikeW', () => wheelGeo(Q)), w2 = mesh('bikeW', () => wheelGeo(Q)); w1.position.set(0, -0.33, -0.31); fork.add(w1); w2.position.set(0, 0.34, 0.68)
+  lean.add(body, fork, w2)
+  return { root, lean, fork, wheels: [w1, w2], body, burnt }
+}
+
 export type DroneRig = { root: THREE.Group; tilt: THREE.Group; props: THREE.Object3D[] }
 const propMat = new THREE.MeshBasicMaterial({ color: 0x1a1a1a, transparent: true, opacity: 0.32, side: THREE.DoubleSide, depthWrite: false })
 const propGeo = new THREE.CircleGeometry(0.17, 10).rotateX(-Math.PI / 2)

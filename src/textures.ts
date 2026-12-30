@@ -108,17 +108,18 @@ export function groundMat() {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 })
   m.onBeforeCompile = s => {
     const t = textures(); s.uniforms.tC = { value: t.color }; s.uniforms.tR = { value: t.relief }; s.uniforms.uWet = WET
-    s.vertexShader = 'attribute vec3 aW;varying vec3 vW;varying vec3 vP;varying vec3 vO;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvW=aW;vP=position;vO=normal;')
-    s.fragmentShader = `varying vec3 vW;uniform float uWet;${HEAD}vec3 dN;float dR;\n` + s.fragmentShader
+    s.vertexShader = 'attribute vec3 aW;attribute vec2 aR;varying vec3 vW;varying vec2 vR;varying vec3 vP;varying vec3 vO;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvW=aW;vR=aR;vP=position;vO=normal;')
+    s.fragmentShader = `varying vec3 vW;varying vec2 vR;uniform float uWet;${HEAD}vec3 dN;float dR;\n` + s.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
         {vec2 p=vP.xz;vec3 g=vec3(p/${SIZE[K.grass]},${K.grass}.),d=vec3(p/${SIZE[K.soil]},${K.soil}.),l=vec3(p/${SIZE[K.litter]},${K.litter}.);
         vec4 rg=texture(tR,g),rd=texture(tR,d),rl=texture(tR,l);
         float far=smoothstep(18.,95.,length(vViewPosition));
-        float wd=smoothstep(.25,.6,vW.x+(rd.a-.5)*.5),wl=smoothstep(.3,.65,vW.y+(rl.a-.5)*.5)*(1.-wd);
+        float ro=abs(vR.x)+(rd.a-.5)*1.1,road=vR.y*smoothstep(3.1,2.3,ro),rut=road*smoothstep(.5,.15,abs(abs(vR.x)-.85+(rd.a-.5)*.15)),strip=road*smoothstep(.5,.2,abs(vR.x)+(rg.a-.5)*.5);
+        float wd=max(smoothstep(.25,.6,vW.x+(rd.a-.5)*.5)*(1.-vR.y*smoothstep(6.,3.,abs(vR.x))),road*(1.-strip*.75)),wl=smoothstep(.3,.65,vW.y+(rl.a-.5)*.5)*(1.-wd);
         vec2 q=mat2(.8,.6,-.6,.8)*p;float mk=smoothstep(.4,.6,texture(tC,vec3(q/23.,${K.plaster}.)).g);vec3 gc=mix(texture(tC,g).rgb,texture(tC,vec3(q/4.3,${K.grass}.)).rgb,mk);
         vec3 c=mix(mix(gc,texture(tC,l).rgb,wl),texture(tC,d).rgb,wd);
         float macro=texture(tC,vec3(p/41.,${K.soil}.)).g+texture(tC,vec3(p.yx/17.3,${K.grass}.)).g;
-        c=mix(c,vec3(.42),far*.75);diffuseColor.rgb*=2.2*c*mix(.72,1.3,clamp(macro,0.,1.));
+        c=mix(c,vec3(.42),far*.75);diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.33,.27,.19),road*.7*(1.-strip*.6));diffuseColor.rgb*=2.2*c*mix(.72,1.3,clamp(macro,0.,1.))*(1.-rut*.3);
         vec4 r=mix(mix(rg,rl,wl),rd,wd);vec2 e=(r.rg-.5)*(1.-far*.8);dN=vec3(e.x,0.,e.y);
         float w=uWet*mix(.55,1.,wd);diffuseColor.rgb*=1.-w*.32;dR=mix(r.b,.5-wd*.15,w*(1.-r.a*.6));}`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=dR;')

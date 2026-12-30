@@ -35,7 +35,7 @@ hud.onMotion = () => sound.beep(1180, 0.07, 0.1)
 let world = new World(newSeed()), view = new View(world, quality), me: Soldier | null = null
 let state: 'menu' | 'play' | 'pause' | 'end' = 'menu', menuT = 0
 const pick = { team: 0 as Team, role: 'inf' as Role, diff: 1 }
-let wasFlying = false, footLook = { yaw: 0, pitch: 0 }, mapOpen = false
+let rideYaw: number | null = null, wasFlying = false, footLook = { yaw: 0, pitch: 0 }, mapOpen = false
 
 function newSeed() { return Math.floor(Math.random() * 1e6) }
 function resize() {
@@ -62,7 +62,7 @@ for (const id of ['team', 'role', 'diff'] as const) $(id).addEventListener('clic
   const v = b.dataset.v!
   if (id === 'team') pick.team = Number(v) as Team; else if (id === 'role') pick.role = v as Role; else pick.diff = Number(v)
 })
-$('keys').innerHTML = [['', 'Gyalogos'], ['WASD, egér', 'mozgás, nézelődés'], ['1 2 3 4, görgő', 'kés, pisztoly, géppuska, kézigránát'], ['Q', 'előző tárgy'], ['Bal / jobb gomb', 'lövés, szúrás / célzás'], ['Jobb gomb gránáttal', 'tartva kibiztosítja és egyre messzebbre céloz, elengedve eldobja'], ['Shift', 'futás'], [desktop ? 'Ctrl nyomva' : 'C', 'guggolás, kisebb visszarúgással'], ['X', 'hasalás, a legkisebb visszarúgással'], ['Szóköz', 'ugrás, felállás'], ['V', 'vetődés a mozgás irányába (állva a drón elől el); csökkenti a robbanás sebzését, 5 mp-enként megy'], ['E nyomva', 'zászló kitűzése vagy levétele'], ['R', 'tárazás'],
+$('keys').innerHTML = [['', 'Gyalogos'], ['WASD, egér', 'mozgás, nézelődés'], ['1 2 3 4, görgő', 'kés, pisztoly, géppuska, kézigránát'], ['Q', 'előző tárgy'], ['Bal / jobb gomb', 'lövés, szúrás / célzás'], ['Jobb gomb gránáttal', 'tartva kibiztosítja és egyre messzebbre céloz, elengedve eldobja'], ['Shift', 'futás'], [desktop ? 'Ctrl nyomva' : 'C', 'guggolás, kisebb visszarúgással'], ['X', 'hasalás, a legkisebb visszarúgással'], ['Szóköz', 'ugrás, felállás'], ['V', 'vetődés a mozgás irányába (állva a drón elől el); csökkenti a robbanás sebzését, 5 mp-enként megy'], ['E nyomva', 'zászló kitűzése vagy levétele'], ['E motornál', 'felszállás (társ mögé is), leszállás, menet közben leugrás'], ['Motoron', 'W gáz, S fék, A és D kormány; az utas lőhet'], ['R', 'tárazás'],
   ['', 'Drónkezelő'], ['F', 'drón indítása, kilépés gyalogos módba'], ['W, egér', 'repülés arra, amerre nézel'], [desktop ? 'Szóköz / Ctrl' : 'Szóköz / C', 'emelkedés / süllyedés'], ['Shift', 'turbó, jobban meríti az akkut'], ['Bal gomb', 'robbantás'], [desktop ? 'Ctrl nyomva' : 'C nyomva', 'a talaj közelében óvatos leszállás'], ['E', 'hőkamera ki és be, jobban meríti az akkut'],
   ['', 'Általános'], ['T kétszer', 'szerepváltás menet közben'], ['M / Tab', 'térkép / eredmények'], ['N', 'hang ki és be'], ['Esc', 'szünet'], ...(desktop ? [['F11', 'teljes képernyő']] : [])].map(([a, b]) => (a ? `<b>${a}</b><span>${b}</span>` : `<h3>${b}</h3>`)).join('')
 if (matchMedia('(pointer: coarse)').matches) { input.setupTouch($('touch')); document.body.classList.add('touch') }
@@ -131,6 +131,11 @@ function frame(now: number) {
       wasFlying = flying; input.flying = flying; input.sens = !flying && input.cmd().ads && (me.weapon === 2 || me.weapon === 3) ? 0.55 : 1
       if (me.alive && me.weapon === 4 && !me.mag[4] && !me.cook && input.weapon === 4) input.pick(me.mag[3] + me.res[3] > 0 ? 3 : 2)
       if (me.dive > 0 && input.stance !== 2) input.stance = 2 // vetődés után hasalva marad
+      if (me.bike && me.alive) { // a tekintet együtt fordul a motorral
+        if (rideYaw !== null) input.yaw += me.bike.yaw - rideYaw
+        else if (me.bike.driver === me) input.yaw = me.bike.yaw
+        rideYaw = me.bike.yaw; input.stance = 0
+      } else rideYaw = null
       const c = input.cmd()
       cmds.set(me.id, c)
       if (!me.alive && me.respawn <= 0) { world.spawn(me); input.yaw = me.yaw; input.pitch = 0; input.stance = 0; input.weapon = 3; hud.say(me.role === 'inf' ? (world.att === 1 - me.team ? 'Betörők a térfelünkön: verd vissza őket!' : 'Indulj a front felé, és szivárogj át!') : 'Nyomd meg az F gombot a drón indításához', 3) }

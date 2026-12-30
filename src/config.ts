@@ -13,18 +13,20 @@ export const C = {
   walk: 3.6, sprint: 6.2, crouch: 2.0, prone: 0.95,
   // Vetődés: ennyi mp múlva ismételhető, sebesség, a repülés ideje; utána `safe` ideig a repesz csak töredékét sebzi (near: közvetlen közelről, far: 4 m-től)
   dive: { wait: 5, speed: 9.5, time: 0.5, safe: 0.4, near: 0.95, far: 0.4 },
+  // Motorkerékpár. road, off: végsebesség földúton / terepen (a drón mindig gyorsabb); reach: innen lehet felszállni; roll: sofőr nélkül eddig gurul;
+  // crash: ekkora sebességű ütközésnél bukik; back: a felrobbant motor pótlási ideje; lost: ennyi ideig elhagyva új helyre kerül
+  bike: { count: 12, road: 20, off: 12, accel: 6.5, brake: 13, reach: 2.6, roll: 4.5, crash: 8, radius: 0.5, back: 50, lost: 100 },
   marshSpeed: 0.6, forestSpeed: 0.88,
 
   hp: 100, regenDelay: 8, regen: 12,
   // A közös frontvonalat a beszivárgók tolják: (bejutott támadók - náluk bent lévők) * frontStep méter, legfeljebb frontMax.
   frontStep: 110, frontMax: 500, frontRate: 0.08, radioFade: 6,   // radioFade: a front visszahúzódásakor ennyi m/s-mal csökken a drónok hatótávja
   plant: 40,                         // ennyire kell áttolni a frontot, hogy zászlót lehessen kitűzni
-  march: 1.9,                        // a saját vonalak mögött futva, harcon kívül ennyivel gyorsabb a menetelés
-  guardBack: 0.8, guardEven: 0.4,    // ennyi botot rendelnek védekezni betörőnként visszaszorítva / máskor
+  guardBack: 0.8, guardEven: 0.3,    // ennyi botot rendelnek védekezni betörőnként visszaszorítva / máskor
   wave: 4, gather: 90,               // ennyi bot gyűlik össze a roham előtt, ennyire az ellenséges hátországtól
   guards: 1,                         // ennyi védő áll közvetlenül a zászlóknál
   switchTime: 3,                     // újraéledés szerepváltás után gyalogosként (kezelőként ilyenkor is respawnOp)
-  respawnInf: 6, respawnOp: 25, lagInf: 100, lagOp: 25, lagYou: 30,   // lag: teljesen visszaszorítva ennyivel lassabb az újraéledés (lagYou: a játékosnak legfeljebb ennyivel)
+  respawnInf: 6, respawnOp: 25, lagInf: 150, lagOp: 25, lagYou: 30,   // lag: teljesen visszaszorítva ennyivel lassabb az újraéledés (lagYou: a játékosnak legfeljebb ennyivel)
    spawnShield: 3,
 
   recoil: [0.0085, 0.0034, 0.0019],              // felrúgás állva / guggolva / hasalva, radián lövésenként

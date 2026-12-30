@@ -1,6 +1,7 @@
 import { BREAK, C, DAY, DAY_LEN, NADE, THERMAL, WEAPONS, WEATHER, side, type Slot, type Team } from './config.ts'
 import { Terrain, clamp, dist, dist2, lerp, rng, smooth, v3, type Break, type V3 } from './terrain.ts'
 import { Brain } from './bots.ts'
+import { Bikes, type Bike } from './bikes.ts'
 
 /** Egy játékos (ember vagy bot) egy képkockányi szándéka. Többjátékos módban ez megy majd a hálózaton. */
 export type Cmd = {
@@ -40,6 +41,8 @@ export type Soldier = {
   use: number; useFlag: number; kills: number; deaths: number; flags: number; droneKills: number
   /** Vetődés: hátralévő repülés, irány, és meddig véd. */
   dive: number; dx: number; dz: number; diveSafe: number; diveCd: number; diveKey: boolean
+  /** A motor, amin ül. */
+  bike: Bike | null
   exposure: number; aw: Float32Array; seen: Float32Array; brain: Brain; step: number
 }
 export type Drone = {
@@ -47,7 +50,7 @@ export type Drone = {
   hp: number; battery: number; signal: number; alive: boolean; aw: Float32Array; seen: Float32Array; tick: number; leafy: boolean; falling: boolean; thermal: boolean; landed: boolean; landedAt: number; motion: number
 }
 export type Flag = { idx: number; home: Team; pos: V3; up: boolean; progress: number; by: number }
-export type How = 'knife' | 'pistol' | 'mg' | 'grenade' | 'drone' | 'collapse' | 'switch'
+export type How = 'knife' | 'pistol' | 'mg' | 'grenade' | 'drone' | 'collapse' | 'bike' | 'switch'
 export type Grenade = { id: number; owner: Soldier; pos: V3; vel: V3; fuse: number }
 export type Ev =
   | { t: 'shot'; who: Soldier; from: V3; to: V3; hit: boolean }
@@ -67,6 +70,7 @@ export type Ev =
   | { t: 'spawn'; who: Soldier }
   | { t: 'launch'; who: Soldier }
   | { t: 'dive'; who: Soldier }
+  | { t: 'bike'; bike: Bike; who: Soldier | null; what: 'on' | 'off' | 'fall' | 'boom' }
   | { t: 'attack'; team: Team; breach: boolean }
   | { t: 'end' }
 
@@ -104,6 +108,7 @@ export class World {
   skill: [number, number] = [1, 1]
   rand: () => number
   private droneId = 0
+  bikes: Bikes
 
   constructor(seed: number, skill: [number, number] = [1, 1]) {
     this.terrain = new Terrain(seed); this.sky = forecast(seed)
@@ -126,13 +131,14 @@ export class World {
       const s = {
         id, team, role, nextRole: role, name: NAMES[id % NAMES.length], human: false, pos: v3(), vy: 0, ground: true, yaw: 0, pitch: 0, stance: 0, speed: 0,
         hp: 0, alive: false, respawn: 0, shield: 0, hurtAt: -99, weapon: 3, mag: [], res: [], draw: 0, cook: 0, adsKey: false, fireKey: false, supply: 0, reload: 0, fireCd: 0, firedAt: -99, bloom: 0,
-        mode: 'foot', goggles: 0, drone: null, droneCd: 0, droneKey: false, useKey: false, use: 0, useFlag: -1, kills: 0, deaths: 0, flags: 0, droneKills: 0, exposure: 0, dive: 0, dx: 0, dz: 0, diveSafe: -99, diveCd: 0, diveKey: false,
+        mode: 'foot', goggles: 0, drone: null, droneCd: 0, droneKey: false, useKey: false, use: 0, useFlag: -1, kills: 0, deaths: 0, flags: 0, droneKills: 0, exposure: 0, dive: 0, dx: 0, dz: 0, diveSafe: -99, diveCd: 0, diveKey: false, bike: null,
         aw: new Float32Array(n), seen: new Float32Array(n).fill(-99), step: 0,
       } as unknown as Soldier
       s.brain = new Brain(this, s)
       this.soldiers.push(s)
       this.spawn(s)
     }
+    this.bikes = new Bikes(this)
   }
 
   /** Az ember átveszi egy bot helyét. */
@@ -156,6 +162,7 @@ export class World {
     this.setRole(s, role)
     if (!s.alive || s.role === role) return
     s.alive = false; s.hp = 0
+    this.bikes.leave(s, 'dead')
     if (s.drone) this.plummet(s.drone)
     s.mode = 'foot'; s.useFlag = -1; s.use = 0; s.respawn = role === 'op' ? this.wait(s.team, role, s.human) : C.switchTime
     this.events.push({ t: 'kill', killer: null, victim: s, how: 'switch', head: false })
@@ -207,6 +214,7 @@ export class World {
   spawn(s: Soldier) {
     const T = this.terrain, sd = side(s.team)
     s.role = s.nextRole
+    if (s.bike) this.bikes.leave(s, 'dead')
     if (s.role === 'inf') {
       const p = this.spawnPoint(s); s.pos.x = p.x; s.pos.z = p.z; T.push(s.pos, 0.4, 2)
     } else {
@@ -234,6 +242,7 @@ export class World {
     let v = lerp(open, [0.45, 0.27, 0.12][st], f)
     v = lerp(v, [0.75, 0.38, 0.17][st], m)
     v *= s.speed < 0.3 ? 0.5 : s.speed < 2.4 ? 0.8 : s.speed < 4.5 ? 1 : 1.6
+    if (s.bike) v *= s.bike.speed > 3 ? 1.35 : 1.15 // a motor és a porfelhője messziről feltűnő
     v *= this.day.eyes
     if (this.time - s.firedAt < 1.5) v += 0.9
     return v
@@ -286,6 +295,7 @@ export class World {
       this.control(s, cmd, dt)
       if ((this.tick + s.id) % 8 === 0 && s.alive && s.mode === 'foot' && !s.human) this.observe(s, eye(s), s.team, false, s.yaw, dt * 8)
     }
+    this.bikes.step(dt)
     for (const d of this.drones) if (d.falling) this.fall(d, dt)
     for (const d of this.drones) if (d.alive && !d.falling && (this.tick + d.id) % 6 === 0) {
       this.observe(d, d.landed ? v3(d.pos.x, d.pos.y + 0.4, d.pos.z) : d.pos, d.team, true, 0, dt * 6, d.thermal)
@@ -322,15 +332,28 @@ export class World {
     }
     if (s.mode === 'drone') { s.speed = 0; this.pilot(s, c, dt); return }
     s.yaw = c.yaw; s.pitch = clamp(c.pitch, -1.5, 1.5)
+    // E: motorra fel és le (zászlónál a zászlóé az elsőbbség)
+    const tap = c.use && !s.useKey; s.useKey = c.use
+    if (s.bike) {
+      if (tap || (c.dive && !s.diveKey)) this.bikes.leave(s, 'off')
+      s.diveKey = !!c.dive
+      if (s.bike) { if (s.bike.driver === s) { this.bikes.steer(s, c); s.adsKey = c.ads; s.fireKey = c.fire } else this.arms(s, c, dt); return }
+    } else if (tap && s.ground && !s.cook && s.dive <= 0) {
+      const b = this.bikes.near(s); if (b && !this.flags.some(f => dist2(f.pos, s.pos) < C.flagRadius && this.canUse(s, f))) { this.bikes.board(s, b); return }
+    }
     this.walk(s, c, dt)
+    this.arms(s, c, dt)
+    // lőszer-utánpótlás a saját kezelőállásoknál
+    if (this.terrain.posts.some(q => q.team === s.team && dist2(q, s.pos) < 7)) { if ((s.supply += dt) > 4) { s.supply = 0; s.res = WEAPONS.map(q => q.reserve); s.mag[4] = Math.min(3, s.mag[4] + 1) } } else s.supply = 0
+    this.useFlag(s, c, dt)
+  }
+  /** A kézben tartott tárgy használata. */
+  private arms(s: Soldier, c: Cmd, dt: number) {
     s.draw = Math.max(0, s.draw - dt)
     if (c.weapon !== s.weapon && !s.cook && c.weapon >= 1 && WEAPONS[c.weapon]) { s.weapon = c.weapon; s.draw = WEAPONS[c.weapon].draw; s.reload = 0; s.bloom = 0 }
     if (s.weapon === 4) this.nade(s, c, dt); else if (s.weapon === 1) this.knife(s, c); else this.gun(s, c)
     s.adsKey = c.ads; s.fireKey = c.fire
     if (s.reload > 0 && (s.reload -= dt) <= 0) { const i = s.weapon, n = Math.min(WEAPONS[i].mag - s.mag[i], s.res[i]); s.reload = 0; s.mag[i] += n; s.res[i] -= n }
-    // lőszer-utánpótlás a saját kezelőállásoknál
-    if (this.terrain.posts.some(q => q.team === s.team && dist2(q, s.pos) < 7)) { if ((s.supply += dt) > 4) { s.supply = 0; s.res = WEAPONS.map(q => q.reserve); s.mag[4] = Math.min(3, s.mag[4] + 1) } } else s.supply = 0
-    this.useFlag(s, c, dt)
   }
 
   private walk(s: Soldier, c: Cmd, dt: number) {
@@ -347,7 +370,6 @@ export class World {
     let v = s.stance === 2 ? C.prone : s.stance === 1 ? C.crouch : run ? C.sprint : C.walk
     if (c.ads && (s.weapon === 2 || s.weapon === 3)) v *= 0.6
     v *= WEAPONS[s.weapon].speed
-    if (run && -p.z * side(s.team) < this.front[s.team] && this.time - Math.max(s.firedAt, s.hurtAt) > 6) v *= C.march // menetelés a saját vonalak mögött
     v *= lerp(1, C.marshSpeed, T.sample(T.marsh, p.x, p.z)) * lerp(1, C.forestSpeed, T.sample(T.forest, p.x, p.z))
     const fx = -Math.sin(s.yaw), fz = -Math.cos(s.yaw)
     const dx = (fx * c.mz - fz * c.mx) * k, dz = (fz * c.mz + fx * c.mx) * k
@@ -359,7 +381,7 @@ export class World {
     p.x = clamp(p.x, -C.halfW, C.halfW); p.z = clamp(p.z, -C.zone - C.safe, C.zone + C.safe)
     if (s.role === 'op') { const sd = side(s.team); if (p.z * sd < C.zone + 1) p.z = sd * (C.zone + 1) }
     const moved = Math.hypot(p.x - ox, p.z - oz) / Math.max(dt, 1e-4)
-    s.speed = lerp(s.speed, Math.min(moved, 9), Math.min(1, dt * 12)); s.step += moved * dt
+    s.speed = lerp(s.speed, Math.min(moved, 8), Math.min(1, dt * 12)); s.step += moved * dt
     if (c.jump && s.ground && s.stance === 0) { s.vy = 4.4; s.ground = false }
     const fl = T.floor(p)
     s.vy -= 12 * dt; p.y += s.vy * dt
@@ -455,7 +477,7 @@ export class World {
     this.events.push({ t: 'hurt', victim: v, from })
     if (by && by !== v) { v.brain.hurtBy(by, from) }
     if (v.hp > 0) return
-    v.alive = false; v.deaths++; v.respawn = this.wait(v.team, v.nextRole, v.human)
+    v.alive = false; this.bikes.leave(v, 'dead'); v.deaths++; v.respawn = this.wait(v.team, v.nextRole, v.human)
     if (by && by !== v) by.kills++
     this.events.push({ t: 'kill', killer: by, victim: v, how, head })
     if (v.cook) this.release4(v, v3(0, 1, 0)) // a kibiztosított gránát kiesik a kezéből
@@ -609,6 +631,7 @@ export class World {
       if (this.time < s.diveSafe) dmg *= lerp(C.dive.near, C.dive.far, clamp((r - 1) / 3, 0, 1)) // elvetődött
       if (dmg > 1) this.hurt(s, dmg, by, how, at)
     }
+    this.bikes.blast(at, K)
     this.wreck(this.terrain.blast(at, how === 'drone' ? BREAK.drone : BREAK.grenade, this.rand), by) // a fedezék előbb véd, csak aztán omlik le
   }
 }

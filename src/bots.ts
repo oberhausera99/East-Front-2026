@@ -1,11 +1,12 @@
 import { C, NADE, side, type Slot } from './config.ts'
+import { heading, type Bike } from './bikes.ts'
 import { clamp, dist, dist2, type House, type V3 } from './terrain.ts'
 import { angDiff, emptyCmd, eye, yawTo, type Cmd, type Drone, type Flag, type Soldier, type World } from './sim.ts'
 
 const G = 20, GX = (C.halfW * 2) / G, GZ = ((C.zone + C.safe) * 2) / G
 
-/** Útkeresés 20 méteres rácson. `sneak`: a takarást adó mezők olcsóbbak. */
-function path(w: World, from: V3, to: V3, sneak: number, salt: number): V3[] {
+/** Útkeresés 20 méteres rácson. `sneak`: a takarást adó mezők olcsóbbak; `ride`: motorral, a földutakat keresve. */
+function path(w: World, from: V3, to: V3, sneak: number, salt: number, ride = false): V3[] {
   const T = w.terrain, cx = (x: number) => clamp(Math.floor((x + C.halfW) / G), 0, GX - 1), cz = (z: number) => clamp(Math.floor((z + C.zone + C.safe) / G), 0, GZ - 1)
   const X = (i: number) => (i + 0.5) * G - C.halfW, Z = (j: number) => (j + 0.5) * G - C.zone - C.safe
   const start = cz(from.z) * GX + cx(from.x), goal = cz(to.z) * GX + cx(to.x), gi = goal % GX, gj = Math.floor(goal / GX)
@@ -30,16 +31,16 @@ function path(w: World, from: V3, to: V3, sneak: number, salt: number): V3[] {
       const a = i + di, b = j + dj
       if ((!di && !dj) || a < 0 || b < 0 || a >= GX || b >= GZ) continue
       const n = b * GX + a, x = X(a), z = Z(b), f = T.sample(T.forest, x, z), m = T.sample(T.marsh, x, z)
-      const cost = Math.hypot(di, dj) * (1 + m * 0.7 + sneak * ((1 - f) * (1 - m * 0.6) * 2.2 + Math.abs(T.noise(x / 60, z / 60, salt)) * 2.5) + Math.abs(T.height(x, z) - T.height(X(i), Z(j))) * 0.12)
+      const cost = ride ? Math.hypot(di, dj) * (T.roadGap(x, z) < 13 ? 0.35 : 1 + f * 2.5 + m * 6) : Math.hypot(di, dj) * (1 + m * 0.7 + sneak * ((1 - f) * (1 - m * 0.6) * 2.2 + Math.abs(T.noise(x / 60, z / 60, salt)) * 2.5) + Math.abs(T.height(x, z) - T.height(X(i), Z(j))) * 0.12)
       if (g[k] + cost < g[n]) {
         g[n] = g[k] + cost; prev[n] = k
-        heap.push([g[n] + Math.hypot(a - gi, b - gj), n])
+        heap.push([g[n] + Math.hypot(a - gi, b - gj) * (ride ? 0.35 : 1), n])
         for (let q = heap.length - 1; q > 0;) { const p = (q - 1) >> 1; if (heap[p][0] <= heap[q][0]) break; [heap[p], heap[q]] = [heap[q], heap[p]]; q = p }
       }
     }
   }
   const out: V3[] = [{ ...to }]
-  for (let k = prev[goal]; k >= 0 && k !== start; k = prev[k]) out.push({ x: X(k % GX), y: 0, z: Z(Math.floor(k / GX)) })
+  for (let k = prev[goal]; k >= 0 && k !== start; k = prev[k]) { const p = { x: X(k % GX), y: 0, z: Z(Math.floor(k / GX)) }; out.push(ride && T.roadGap(p.x, p.z) < 13 ? { ...T.roadAt(p.x, p.z) } : p) }
   return out.reverse().filter((p, i, a) => i === a.length - 1 || !T.inside(p, 1.5))
 }
 
@@ -97,13 +98,15 @@ export class Brain {
   private alarm = 0; private alarmAt: V3 | null = null
   private hunt = -1; private patrol: V3 | null = null; private wait = 0
   defend = false
+  /** A motor, amihez épp tart; ennyi ideig nem érdekli motor; mióta ül rajta. */
+  want: Bike | null = null; private bikeCd = 0; private seekT = 0; private rideT = 0; private still = 0; private look = 0; private dodge = 0; private clear = true
 
   constructor(w: World, s: Soldier) { this.w = w; this.s = s }
   get skill() { return this.w.skill[this.s.team] }
 
   reset() {
     this.route = []; this.goal = null; this.prey = null; this.hide = 0; this.calm = 0; this.aimId = -1; this.rethink = 0; this.alarm = 0; this.hunt = -1; this.patrol = null; this.spot = null
-    this.nadeT = 0; this.wait = this.w.rand() * 5
+    this.nadeT = 0; this.wait = this.w.rand() * 5; this.want = null; this.bikeCd = 0; this.rideT = 0
     this.cmd = emptyCmd(); this.cmd.yaw = this.s.yaw
     const sc = this.w.score(), mates = this.w.soldiers.filter(q => q.team === this.s.team && q !== this.s && q.brain?.defend && q.alive).length
     this.defend = sc[1 - this.s.team] >= 2 && mates < 3
@@ -115,7 +118,7 @@ export class Brain {
 
   think(dt: number): Cmd {
     const c = this.cmd, s = this.s
-    this.t += dt; this.alarm -= dt; this.calm -= dt; this.sideT -= dt; this.rethink -= dt
+    this.t += dt; this.alarm -= dt; this.calm -= dt; this.sideT -= dt; this.rethink -= dt; this.bikeCd -= dt
     c.mx = c.mz = c.up = 0; c.dive = c.fire = c.ads = c.sprint = c.jump = c.use = c.reload = c.drone = false
     if (s.role === 'op' && this.operator(dt)) return c
     this.foot(dt)
@@ -127,6 +130,8 @@ export class Brain {
     const { s, w, cmd: c } = this
     c.stance = 0
     c.weapon = this.armed()
+    if (s.bike) { this.want = null; this.nadeT = 0; if (s.bike.driver === s) this.drive(s.bike, dt); else this.ride(s.bike, dt); return }
+    if (this.rideT > 0) { this.rideT = 0; this.bikeCd = 60 + w.rand() * 40; this.route = []; this.rethink = 0; this.goal = null }
     if (this.nadeT > 0) { // gránátdobás folyamatban
       this.nadeT -= dt; c.weapon = 4; this.turn(this.nadeYaw, 0.35, dt, 9)
       c.ads = s.weapon === 4 && s.draw <= 0 && (!s.cook || s.cook < this.nadeHold); c.stance = 0
@@ -185,7 +190,8 @@ export class Brain {
   private armed(): Slot { const s = this.s; return s.mag[3] + s.res[3] > 0 ? 3 : s.mag[2] + s.res[2] > 0 ? 2 : 1 }
   private objective(dt: number) {
     const { s, w, cmd: c } = this, sd = side(s.team)
-    if (s.role === 'inf' && this.guard(dt)) return
+    if (s.role === 'inf' && this.guard(dt)) { this.want = null; return }
+    if (s.role === 'inf' && this.seek(dt)) return
     if (this.rethink <= 0) {
       this.rethink = 6 + w.rand() * 3
       const inside = s.pos.z * -sd > C.zone - 30
@@ -213,6 +219,78 @@ export class Brain {
       c.stance = 2; this.turn((sd > 0 ? 0 : Math.PI) + Math.sin(this.t * 0.4 + s.id) * 0.9, 0, dt, 2); return
     }
     this.follow(dt)
+  }
+
+  /** Hosszú út előtt motort keres a közelben, vagy felül egy társ mögé. true: épp odatart. */
+  private seek(dt: number): boolean {
+    const { s, w, cmd: c } = this, sd = side(s.team)
+    if (this.want) {
+      const b = this.want, l = dist2(b.pos, s.pos)
+      if (!b.alive || !w.bikes.seat(b, s) || (this.seekT -= dt) < 0) { this.want = null; this.bikeCd = 25; this.route = []; this.rethink = 0; return false }
+      if (l < C.bike.reach - 0.3) { c.use = !s.useKey; return true }
+      if (l < 12) { this.turn(yawTo(s.pos, around(w.terrain, s.pos, b.pos)) + (this.sideT > 0 ? this.side : 0), 0, dt, 8); c.mz = 1; this.unstick(dt) }
+      else { if (!this.route.length) this.route = path(w, s.pos, b.pos, 0, s.id); this.follow(dt) }
+      return true
+    }
+    if (this.bikeCd > 0 || s.pos.z * sd < Math.max(150, 230 - w.front[s.team])) return false
+    this.bikeCd = 1 + w.rand()
+    let bd = 95
+    for (const b of w.bikes.list) if (b.alive && w.bikes.seat(b, s)) {
+      const l = dist2(b.pos, s.pos), going = w.soldiers.filter(q => q !== s && q.alive && q.brain.want === b).length
+      if (l + (b.driver ? 25 : 0) > bd || going + (b.driver ? 1 : 0) + (b.rider ? 1 : 0) >= 2 || (b.driver && (Math.abs(b.speed) > 1 || l > 35))) continue
+      bd = l + (b.driver ? 25 : 0); this.want = b
+    }
+    if (!this.want) return false
+    this.seekT = 30; this.route = []; return true
+  }
+  /** Le kell-e szállni: drón vagy ellenfél közeleg, vagy innen már gyalog, rejtve jobb. */
+  private bail(b: Bike): 'now' | 'stop' | null {
+    const { s, w } = this, sd = side(s.team), deep = -b.pos.z * sd
+    for (const d of w.drones) if (d.team !== s.team && !d.landed && dist(d.pos, s.pos) < 32) { const l = dist(d.pos, s.pos), cl = -(d.vel.x * (d.pos.x - s.pos.x) + d.vel.y * (d.pos.y - s.pos.y) + d.vel.z * (d.pos.z - s.pos.z)) / Math.max(1, l); if (cl > 10 && (s.id + d.id) % 4 < 3 * this.skill) return 'now' }
+    if (this.alarm > 3) return 'now'
+    for (const q of w.soldiers) if (q.team !== s.team && q.alive && w.time - s.seen[q.id] < 1 && dist(q.pos, s.pos) < 90) return 'stop'
+    return deep > Math.max(-50, w.front[s.team] - 110) || w.defenders.has(s.id) ? 'stop' : null
+  }
+  private drive(b: Bike, dt: number) {
+    const { s, w, cmd: c } = this, T = w.terrain, sd = side(s.team)
+    if (this.rideT === 0) { this.route = []; this.still = 0; this.dodge = 0 }
+    this.rideT += dt; c.stance = 0
+    const out = this.bail(b)
+    if (out === 'now' || this.still > 3.5) { c.use = !s.useKey; return }
+    if (out === 'stop') { c.mz = -1; if (b.speed < 2.5) c.use = !s.useKey; return }
+    if (this.rideT < 5 && !b.rider && w.soldiers.some(q => q.alive && q.brain.want === b && dist2(q.pos, b.pos) < 30)) return // megvárja a társát
+    if (!this.route.length) { const f = this.goal?.pos ?? w.flags.filter(f => f.home !== s.team)[s.id % C.flags].pos; this.route = path(w, b.pos, f, 0, s.id, true) }
+    while (this.route.length > 1 && (dist2(this.route[0], b.pos) < 9 || dist2(this.route[1], b.pos) < dist2(this.route[0], this.route[1]))) this.route.shift()
+    const to = this.route[0], way = yawTo(b.pos, to), onRoad = T.roadGap(b.pos.x, b.pos.z) < 2.2 && T.roadGap(to.x, to.z) < 2.2
+    if ((this.look -= dt) <= 0) { // merre szabad az út
+      this.look = 0.12
+      const L = clamp(b.speed * 0.9, 6, 15), y = b.pos.y + 0.75, free = (h: number) => {
+        for (const e of [-0.65, 0.65]) { const x = b.pos.x + Math.cos(h) * e, z = b.pos.z - Math.sin(h) * e, dx = -Math.sin(h), dz = -Math.cos(h), up = clamp((T.height(x + dx * L, z + dz * L) - T.height(x, z)) / L, -0.7, 0.7) + 0.03, n = Math.hypot(1, up); if (T.ray({ x, y, z }, { x: dx / n, y: up / n, z: dz / n }, L).t < L - 0.1) return false }
+        return true
+      }
+      if (onRoad && !T.pit(b.pos.x, b.pos.z)) { this.dodge = 0; this.clear = true }
+      else { this.clear = false; for (const o of [0, 0.25, -0.25, 0.5, -0.5, 0.85, -0.85, 1.3, -1.3]) { const v = this.dodge < 0 ? -o : o; if (free(way + v)) { this.dodge = v; this.clear = Math.abs(v) < 0.4; break } } }
+    }
+    const off = angDiff(way + this.dodge, b.yaw), v = Math.abs(off) > 0.9 ? 3 : Math.abs(off) > 0.35 ? 7 : this.clear ? 30 : 6
+    c.mx = clamp(-off * 2.4, -1, 1); c.mz = b.speed < v ? 1 : b.speed > v + 1.5 ? -1 : 0
+    if (this.sideT > 0) { c.mz = -1; c.mx = -c.mx }
+    c.yaw = b.yaw; c.pitch = 0; void sd
+    if (Math.abs(b.speed) < 0.8) { this.still += dt; if (this.still > 1.2 && this.sideT < -1.5) this.sideT = 1 } else this.still = Math.max(0, this.still - dt * 0.5)
+  }
+  /** Utasként: kifelé figyel, lő, és a sofőrrel együtt száll le. */
+  private ride(b: Bike, dt: number) {
+    const { s, w, cmd: c } = this
+    this.rideT += dt; c.stance = 0
+    this.still = Math.abs(b.speed) < 1 ? this.still + dt : 0
+    const out = this.bail(b), human = b.driver?.human
+    if (out === 'now' || (out === 'stop' && !human && Math.abs(b.speed) < 3) || (!b.driver && Math.abs(b.speed) < 4) || this.still > (human ? 6 : 9) || (human && -b.pos.z * side(s.team) > C.zone - 120)) { c.use = !s.useKey; return }
+    let foe: Soldier | null = null, fd = 105
+    for (const q of w.soldiers) if (q.team !== s.team && q.alive && w.time - s.seen[q.id] < 1.2) { const d = dist(q.pos, s.pos); if (d < fd) { fd = d; foe = q } }
+    if (foe) { const e = eye(foe); e.y -= 0.35; this.aim(e, foe.id, dt, fd); return }
+    let dr: Drone | null = null, dd = 80
+    for (const d of w.drones) if (d.team !== s.team && !d.falling && d.aw[s.id] >= 1) { const l = dist(d.pos, s.pos); if (l < dd) { dd = l; dr = d } }
+    if (dr) { this.aim(dr.pos, 1000 + dr.id, dt, dd); return }
+    this.aimId = -1; this.turn(b.yaw + Math.sin(this.t * 0.6 + s.id) * 0.9, 0, dt, 3)
   }
 
   /** Védekezés: true, ha a katonát erre jelölték ki. */
@@ -267,6 +345,10 @@ export class Brain {
     const rush = w.assault[s.team] && deep > C.zone - C.gather - 40
     c.sprint = (rush || (deep < C.zone && (f < 0.4 || deep < w.front[s.team] - 120))) && c.stance === 0 // rohamban és a saját vonalak mögött erdőben is fut
     if (s.pos.z * -side(s.team) > C.zone && s.role === 'inf' && this.route.length < 3 && !rush) c.stance = 1
+    this.unstick(dt)
+  }
+  private unstick(dt: number) {
+    const { s, w, cmd: c } = this
     this.stuckT += dt
     if (this.stuckT > 1.2) {
       if (dist2(this.last, s.pos) < 0.6) { this.side = (w.rand() < 0.5 ? -1 : 1) * 1.4; this.sideT = 1.1; c.jump = true }
@@ -357,7 +439,7 @@ export class Brain {
     if (t) {
       this.aimT += dt; this.errT -= dt
       if (this.errT <= 0) { this.errT = 0.5; const e = 0.12 / sk; this.errA = (w.rand() - 0.5) * 2 * e; this.errP = (w.rand() - 0.5) * e }
-      const L = dist(d.pos, t.pos), q = { x: t.pos.x - Math.sin(t.yaw) * t.speed * L / 30, y: t.pos.y + 0.7, z: t.pos.z - Math.cos(t.yaw) * t.speed * L / 30 }
+      const L = dist(d.pos, t.pos), q = { x: t.pos.x - Math.sin(heading(t)) * t.speed * L / 30, y: t.pos.y + 0.7, z: t.pos.z - Math.cos(heading(t)) * t.speed * L / 30 }
       const hor = Math.hypot(q.x - d.pos.x, q.z - d.pos.z)
       this.turn(yawTo(d.pos, q) + this.errA, Math.atan2(q.y - d.pos.y, hor) + this.errP, dt, 4 * sk)
       if (this.aimT < 0.7 / sk) return

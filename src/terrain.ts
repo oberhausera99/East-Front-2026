@@ -40,6 +40,9 @@ export class Terrain {
   marsh = new Float32Array(NX * NZ)
   forest = new Float32Array(NX * NZ)
   dirt = new Float32Array(NX * NZ)
+  /** Földutak középvonala, és minden rácspont előjeles távolsága a legközelebbi úttól (messzebb: 99). */
+  roads: V3[][] = []
+  off = new Float32Array(NX * NZ).fill(99)
   trees: Tree[] = []
   boxes: Box[] = []
   houses: House[] = []
@@ -75,6 +78,7 @@ export class Terrain {
       const z = (r() * 2 - 1) * (C.zone - 20) * Math.sqrt(r()), x = (r() * 2 - 1) * C.halfW
       for (const s of [1, -1]) this.crater(x * s, z * s, 5 + r() * 5)
     }
+    this.pave(rng(seed ^ 0x70ad))
     this.build(r)
     this.plant(r)
     this.boxes.forEach((b, i) => { b.src = 'b' + i }); this.houses.forEach((H, i) => { for (const b of H.parts) b.src = 'h' + i; H.solid = this.solid(H) })
@@ -115,9 +119,58 @@ export class Terrain {
         this.dirt[k] = Math.max(this.dirt[k], smooth(1.5, 0.6, d))
       }
   }
+  /**
+   * Földutak: egy-egy végig a pálya két szélén, a hátországokban keresztben összekötve, és rövid leágazások befelé.
+   * A nyomvonal kisimítja a talajt, kiszárítja a mocsarat és kitisztítja az erdőt; ez is középpontosan szimmetrikus.
+   */
+  private pave(r: () => number) {
+    const S = 4, p = [r() * 6.28, r() * 6.28, r() * 6.28], end = C.zone + C.safe - 45, X = (z: number) => 362 + 12 * Math.sin(z / 97 + p[0]) + 6 * Math.sin(z / 41 + p[1])
+    const lines: V3[][] = []
+    const edge: V3[] = []; for (let z = -end; z <= end; z += S) edge.push(v3(X(z), 0, z))
+    lines.push(edge)
+    const cz = (x: number) => C.zone + 42 + 8 * Math.sin(x / 70 + p[2]), cross: V3[] = [], x1 = X(cz(362)), x0 = -X(-cz(-362))
+    for (let x = x0; x < x1; x += S) cross.push(v3(x, 0, cz(x))); cross.push(v3(x1, 0, cz(x1)))
+    lines.push(cross)
+    for (const s of [1, -1]) {
+      const z0 = s * (190 + r() * 150), a = 14 + r() * 16, w = 55 + r() * 25, from = X(z0), to = 130 + r() * 90, b: V3[] = []
+      for (let x = from; x > to; x -= S) b.push(v3(x, 0, z0 + a * Math.sin((from - x) / w)))
+      lines.push(b)
+    }
+    for (const L of lines) this.roads.push(L, L.map(q => v3(-q.x, 0, -q.z)))
+    for (const L of this.roads) {
+      const raw = L.map(q => this.height(q.x, q.z))
+      L.forEach((q, i) => { let n = 0, y = 0; for (let k = -8; k <= 8; k++) { const v = raw[clamp(i + k, 0, L.length - 1)]; y += v; n++ } q.y = Math.max(0.9, y / n) })
+    }
+    // a becsatlakozó végek a hosszanti út magasságához igazodnak
+    for (const L of this.roads.slice(2)) for (const e of [0, L.length - 1]) {
+      let best: V3 | null = null, bd = 9
+      for (const M of this.roads.slice(0, 2)) for (const q of M) { const d = Math.hypot(q.x - L[e].x, q.z - L[e].z); if (d < bd) { bd = d; best = q } }
+      if (best) { const dy = best.y - L[e].y; for (let i = 0; i < 12 && i < L.length; i++) L[e ? e - i : i].y += dy * (1 - smooth(1, 12, i)) }
+    }
+    const R = 30, near = new Float32Array(NX * NZ).fill(99), top = new Float32Array(NX * NZ)
+    for (const L of this.roads) for (let i = 0; i + 1 < L.length; i++) {
+      const a = L[i], b = L[i + 1], dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz
+      for (let j = Math.max(0, Math.ceil((a.z - R - Z0) / CELL)); j <= Math.min(NZ - 1, (a.z + R - Z0) / CELL); j++) for (let q = Math.max(0, Math.ceil((a.x - R - X0) / CELL)); q <= Math.min(NX - 1, (a.x + R - X0) / CELL); q++) {
+        const px = X0 + q * CELL - a.x, pz = Z0 + j * CELL - a.z, t = clamp((px * dx + pz * dz) / l2, 0, 1), d = Math.hypot(px - dx * t, pz - dz * t), k = j * NX + q
+        if (d < near[k]) { near[k] = d; this.off[k] = d * (px * dz - pz * dx < 0 ? -1 : 1); top[k] = lerp(a.y, b.y, t) }
+      }
+    }
+    for (let k = 0; k < near.length; k++) {
+      const d = near[k]; if (d > 12) continue
+      this.h[k] = lerp(top[k], this.h[k], smooth(3.6, 11, d)); this.marsh[k] *= smooth(3, 9, d); this.forest[k] *= smooth(3, 10, d)
+      const dirt = smooth(5.5, 2.5, d) * 0.62; this.dirt[k] = d < 6 ? lerp(dirt, this.dirt[k], smooth(3, 6, d)) : this.dirt[k]
+    }
+  }
+  /** Távolság a legközelebbi földút középvonalától (30 méteren túl 99). */
+  roadGap(x: number, z: number) { const i = clamp((x - X0) / CELL, 0, NX - 1.001), j = clamp((z - Z0) / CELL, 0, NZ - 1.001), a = Math.floor(i), b = Math.floor(j), u = i - a, v = j - b, k = b * NX + a, o = this.off
+    const q = [o[k], o[k + 1], o[k + NX], o[k + NX + 1]], n = Math.min(...q.map(Math.abs)); if (n > 8) return n
+    return Math.min(Math.abs(lerp(lerp(q[0], q[1], u), lerp(q[2], q[3], u), v)), n + 6) }
+  /** A legközelebbi pont egy földúton. */
+  roadAt(x: number, z: number) { let best = this.roads[0][0], bd = 1e9; for (const L of this.roads) for (const q of L) { const d = (q.x - x) ** 2 + (q.z - z) ** 2; if (d < bd) { bd = d; best = q } } return best }
+
   private free(x: number, z: number, r: number) {
     const out = (b: { x: number; z: number; hw: number; hd: number }) => Math.abs(b.x - x) > b.hw + r || Math.abs(b.z - z) > b.hd + r
-    return this.houses.every(out) && this.boxes.every(b => Math.abs(b.x - x) > b.hw + r || Math.abs(b.z - z) > b.hd + r)
+    return this.roadGap(x, z) > r + 1.5 && this.houses.every(out) && this.boxes.every(b => Math.abs(b.x - x) > b.hw + r || Math.abs(b.z - z) > b.hd + r)
   }
   isFree(x: number, z: number, r: number) { return this.free(x, z, r) && this.sample(this.marsh, x, z) < 0.3 }
 
@@ -188,7 +241,7 @@ export class Terrain {
     })
     scatter(9, 40, C.zone - 40, 8, (x, z, a) => add(x, z, a > 0.5 ? 1.7 : 3.3, a > 0.5 ? 3.3 : 1.7, 1.7, 'wreck'))
     // homokzsákok a lövészárok előtt
-    for (let x = -C.halfW + 30; x < C.halfW; x += 34) { const X = x + r() * 14; both(s => add(X * s, 4.5 * s, 2.2, 0.4, 0.9, 'sandbag')) }
+    for (let x = -C.halfW + 30; x < C.halfW; x += 34) { const X = x + r() * 14; if (this.roadGap(X, 4.5) > 7) both(s => add(X * s, 4.5 * s, 2.2, 0.4, 0.9, 'sandbag')) }
   }
 
   private plant(r: () => number) {

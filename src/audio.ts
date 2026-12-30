@@ -6,6 +6,7 @@ export class Sound {
   ctx: AudioContext | null = null
   private out!: GainNode; private noise!: AudioBuffer
   private hum: { g: GainNode; p: StereoPannerNode; o: OscillatorNode[]; f: BiquadFilterNode }[] = []
+  private motor: { g: GainNode; p: StereoPannerNode; o: OscillatorNode[]; f: BiquadFilterNode }[] = []
   private steps = new Map<number, number>()
   muted = false
   private rainF!: BiquadFilterNode; private rainG!: GainNode
@@ -21,6 +22,11 @@ export class Sound {
         const g = c.createGain(), p = c.createStereoPanner(), f = c.createBiquadFilter(); g.gain.value = 0; f.type = 'lowpass'; f.frequency.value = 1800
         const o = [1, 1.013, 2.02].map(m => { const q = c.createOscillator(); q.type = 'sawtooth'; q.frequency.value = 190 * m; q.connect(f); q.start(); return q })
         f.connect(g).connect(p).connect(this.out); this.hum.push({ g, p, o, f })
+      }
+      for (let i = 0; i < 3; i++) { // motorkerékpárok: mély, pufogó hang
+        const g = c.createGain(), p = c.createStereoPanner(), f = c.createBiquadFilter(); g.gain.value = 0; f.type = 'lowpass'; f.frequency.value = 500
+        const o = (['sawtooth', 'square', 'sawtooth'] as OscillatorType[]).map((t, k) => { const q = c.createOscillator(); q.type = t; q.frequency.value = 40 * [1, 0.5, 2.01][k]; q.connect(f); q.start(); return q })
+        f.connect(g).connect(p).connect(this.out); this.motor.push({ g, p, o, f })
       }
       const w = c.createBufferSource(), wf = c.createBiquadFilter(), wg = c.createGain(); w.buffer = this.noise; w.loop = true; wf.type = 'lowpass'; wf.frequency.value = 260; wg.gain.value = 0.05; w.connect(wf).connect(wg).connect(this.out); w.start()
       const q = c.createBufferSource(); this.rainF = c.createBiquadFilter(); this.rainG = c.createGain(); q.buffer = this.noise; q.loop = true; q.playbackRate.value = 0.83; this.rainF.type = 'lowpass'; this.rainF.frequency.value = 5200; this.rainG.gain.value = 0; q.connect(this.rainF).connect(this.rainG).connect(this.out); q.start()
@@ -55,6 +61,7 @@ export class Sound {
       return
     }
     if (e.t === 'throw') { const a = this.at(e.who.pos, ear, yaw, 7); this.burst(a.v * 0.2, a.pan, 1400, 0.18, 'bandpass'); return }
+    if (e.t === 'bike') { const a = this.at(e.bike.pos, ear, yaw, 14); if (e.what === 'fall' || e.what === 'boom') { this.burst(a.v * 0.6, a.pan, 1500, 0.4); this.burst(a.v * 0.35, a.pan, 3200, 0.16, 'bandpass', 0.08) } else if (e.what === 'on') this.burst(a.v * 0.3, a.pan, 380, 0.3); return }
     if (e.t === 'dive') { const a = this.at(e.who.pos, ear, yaw, 9); this.burst(a.v * 0.3, a.pan, 500, 0.35); return }
     if (e.t === 'bounce') { const a = this.at(e.pos, ear, yaw, 9); this.burst(a.v * 0.35, a.pan, 1900, 0.06); return }
     if (e.t === 'shot' && e.who.weapon === 2) { const a = this.at(e.from, ear, yaw, 26); this.burst(a.v * 0.42, a.pan, 4200 / (1 + a.d / 100), 0.09, 'lowpass', Math.min(0.6, a.d / 340)) }
@@ -77,9 +84,15 @@ export class Sound {
       h.g.gain.setTargetAtTime(n ? n.a.v * 0.1 : 0, t, 0.06)
       if (n) { h.p.pan.setTargetAtTime(n.a.pan, t, 0.06); const sp = Math.hypot(n.d.vel.x, n.d.vel.y, n.d.vel.z), f = (105 + sp * 2.6) * (1 + (n.d.id % 5) * 0.03); h.o.forEach((o, k) => o.frequency.setTargetAtTime(f * [1, 1.013, 2.02][k], t, 0.08)); h.f.frequency.setTargetAtTime(350 + 900 * n.a.v, t, 0.1) }
     })
+    const run = w.bikes.list.filter(b => b.alive && !b.down && (b.driver || Math.abs(b.speed) > 0.5)).map(b => ({ b, a: this.at(b.pos, me?.mode === 'drone' ? me.pos : ear, yaw, 24) })).sort((a, b) => a.a.d - b.a.d)
+    this.motor.forEach((h, i) => {
+      const n = run[i]; h.g.gain.setTargetAtTime(n ? n.a.v * (n.b === me?.bike ? 0.085 : 0.13) : 0, t, 0.08); if (!n) return
+      const v = Math.abs(n.b.speed), gear = v < 6 ? v / 6 : v < 13 ? 0.45 + (v - 6) / 13 : 0.55 + (v - 13) / 16, f = 32 + gear * 62 + (n.b.id % 4) * 2
+      h.p.pan.setTargetAtTime(n.a.pan, t, 0.06); h.o.forEach((o, k) => o.frequency.setTargetAtTime(f * [1, 0.5, 2.01][k], t, 0.07)); h.f.frequency.setTargetAtTime(260 + gear * 650 * (0.3 + n.a.v), t, 0.1)
+    })
     // lépések: drónozás közben is a kezelő füle számít
     if (me) for (const s of w.soldiers) {
-      if (!s.alive || s.speed < 0.5) continue
+      if (!s.alive || s.bike || s.speed < 0.5) continue
       const n = Math.floor(s.step / (s.stance === 2 ? 0.9 : 1.45))
       if (this.steps.get(s.id) === n) continue
       this.steps.set(s.id, n)
