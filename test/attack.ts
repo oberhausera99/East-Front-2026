@@ -24,7 +24,12 @@ import { C, side } from '../src/config.ts'
     // a kezelő a hátország széléig mehet, visszahúzódó frontnál nem rántja vissza
     const o = op(0); put(o, 0, side(0) * (base + 1)); o.yaw = 0; cmds.set(o.id, { ...emptyCmd(), mz: 1, yaw: Math.PI }); run(1); assert(Math.abs(z(o) - base - 1) < 6 && z(o) >= base - 6, 'határ ' + z(o)); put(o, 0, side(0) * 300); run(0.5); assert(Math.abs(z(o) - 300) < 1, 'nem ugrik ' + z(o)); cmds.clear(); for (const t of [0, 1]) op(t).alive = false
   }
-  assert(plant(r2, red) === false, 'a védő leveheti az ellenség zászlaját')
+  assert(plant(r2, red, w.need(w.flags[red]) + 1) === false, 'a védő leveheti az ellenség zászlaját')
+  { // leszedés: kiegyenlített frontnál 5 mp, visszaszorítva egyre lassabb; végjátékban már nem megy; a végén a harmadik zászlóig megy a meccs
+    const f = w.flags[red], keep = w.front, up = f.up, t = w.time; f.up = true; w.front = [0, 0]; assert.equal(w.need(f), C.flagTime); w.front = [C.frontMax, -C.frontMax]; assert.equal(w.need(f), C.flagDown); assert(w.canUse(r2, f)); w.time = C.endgame; assert(!w.canUse(r2, f), 'végjáték'); w.front = keep; f.up = up; w.time = t
+    const q = new World(5); for (const s of q.soldiers) { s.human = true; s.alive = false; s.respawn = 1e9 } q.time = C.matchTime; q.step(1 / 30, new Map()); assert(q.winner === null, 'hosszabbítás'); for (const g of q.flags) if (g.home === 0) g.up = true; q.step(1 / 30, new Map()); assert.equal(q.winner, 1)
+    const h = new World(6), me = h.soldiers.find(s => s.team === 0 && s.role === 'inf')!, e = h.soldiers.find(s => s.team === 1 && s.role === 'inf')!; for (const s of h.soldiers) { s.human = true; if (s !== me && s !== e) { s.alive = false; s.respawn = 1e9 } } const look = T.isFree(0, 60, 3) ? 60 : 80; Object.assign(me.pos, { x: 0, z: look, y: h.terrain.height(0, look) }); Object.assign(e.pos, { x: 0, z: look + 6, y: h.terrain.height(0, look + 6) }); e.shield = 0; for (let i = 0; i < 90; i++) h.step(1 / 30, new Map([[me.id, { ...emptyCmd(), yaw: Math.PI }]])); assert(h.time - me.seen[e.id] < 1, 'a játékos is jelzi a társainak, akit lát')
+  }
   b1.alive = b2.alive = false; run(60); assert(w.att === -1 && Math.abs(w.front[0]) < 5, 'a front visszaáll'); console.log('front rendben: 1 / 2 beszivárgó', f1.toFixed(0), '/', f2.toFixed(0), 'm, újraéledés', slow.toFixed(0), 'mp')
 }
 console.log('rendben')

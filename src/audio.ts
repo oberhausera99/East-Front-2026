@@ -86,8 +86,8 @@ export class Sound {
     })
     const run = w.bikes.list.filter(b => b.alive && !b.down && (b.driver || Math.abs(b.speed) > 0.5)).map(b => ({ b, a: this.at(b.pos, me?.mode === 'drone' ? me.pos : ear, yaw, 24) })).sort((a, b) => a.a.d - b.a.d)
     this.motor.forEach((h, i) => {
-      const n = run[i]; h.g.gain.setTargetAtTime(n ? n.a.v * (n.b === me?.bike ? 0.085 : 0.13) : 0, t, 0.08); if (!n) return
-      const v = Math.abs(n.b.speed), gear = v < 6 ? v / 6 : v < 13 ? 0.45 + (v - 6) / 13 : 0.55 + (v - 13) / 16, f = 32 + gear * 62 + (n.b.id % 4) * 2
+      const n = run[i]; h.g.gain.setTargetAtTime(n ? n.a.v * (n.b === me?.bike ? 0.085 : 0.13) * (n.b.truck ? 1.35 : 1) : 0, t, 0.08); if (!n) return
+      const v = Math.abs(n.b.speed), gear = v < 6 ? v / 6 : v < 13 ? 0.45 + (v - 6) / 13 : 0.55 + (v - 13) / 16, f = (32 + gear * 62 + (n.b.id % 4) * 2) * (n.b.truck ? 0.68 : 1)
       h.p.pan.setTargetAtTime(n.a.pan, t, 0.06); h.o.forEach((o, k) => o.frequency.setTargetAtTime(f * [1, 0.5, 2.01][k], t, 0.07)); h.f.frequency.setTargetAtTime(260 + gear * 650 * (0.3 + n.a.v), t, 0.1)
     })
     // lépések: drónozás közben is a kezelő füle számít

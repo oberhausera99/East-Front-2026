@@ -16,6 +16,8 @@ export const C = {
   // Motorkerékpár. road, off: végsebesség földúton / terepen (a drón mindig gyorsabb); reach: innen lehet felszállni; roll: sofőr nélkül eddig gurul;
   // crash: ekkora sebességű ütközésnél bukik; back: a felrobbant motor pótlási ideje; lost: ennyi ideig elhagyva új helyre kerül
   bike: { count: 12, road: 20, off: 12, accel: 6.5, brake: 13, reach: 2.6, roll: 4.5, crash: 8, radius: 0.5, back: 50, lost: 100 },
+  // Platós kocsi: térfelenként egy; vezető, anyósülés, a platón bárhány ember. roll: vezető nélkül eddig kormányozhatatlanul gurul
+  truck: { count: 2, road: 16, off: 8.5, accel: 4, brake: 10, reach: 1.3, roll: 14, crash: 7, radius: 1.15, back: 90, lost: 150 },
   marshSpeed: 0.6, forestSpeed: 0.88,
 
   hp: 100, regenDelay: 8, regen: 12,

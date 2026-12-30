@@ -1,5 +1,5 @@
 import { C, NADE, side, type Slot } from './config.ts'
-import { heading, type Bike } from './bikes.ts'
+import { armed, crew, heading, type Bike } from './bikes.ts'
 import { clamp, dist, dist2, type House, type V3 } from './terrain.ts'
 import { angDiff, emptyCmd, eye, yawTo, type Cmd, type Drone, type Flag, type Soldier, type World } from './sim.ts'
 
@@ -221,7 +221,7 @@ export class Brain {
     if (this.want) {
       const b = this.want, l = dist2(b.pos, s.pos)
       if (!b.alive || !w.bikes.seat(b, s) || (this.seekT -= dt) < 0) { this.want = null; this.bikeCd = 25; this.route = []; this.rethink = 0; return false }
-      if (l < C.bike.reach - 0.3) { c.use = !s.useKey; return true }
+      if (w.bikes.near(s) === b && l < (b.truck ? 9 : C.bike.reach - 0.3)) { c.use = !s.useKey; return true }
       if (l < 12) { this.turn(yawTo(s.pos, around(w.terrain, s.pos, b.pos)) + (this.sideT > 0 ? this.side : 0), 0, dt, 8); c.mz = 1; this.unstick(dt) }
       else { if (!this.route.length) this.route = path(w, s.pos, b.pos, 0, s.id); this.follow(dt) }
       return true
@@ -231,7 +231,7 @@ export class Brain {
     let bd = 95
     for (const b of w.bikes.list) if (b.alive && w.bikes.seat(b, s)) {
       const l = dist2(b.pos, s.pos), going = w.soldiers.filter(q => q !== s && q.alive && q.brain.want === b).length
-      if (l + (b.driver ? 25 : 0) > bd || going + (b.driver ? 1 : 0) + (b.rider ? 1 : 0) >= 2 || (b.driver && (Math.abs(b.speed) > 1 || l > 35))) continue
+      if (l + (b.driver ? 25 : 0) > bd || going + crew(b).length >= (b.truck ? 7 : 2) || (b.driver && (Math.abs(b.speed) > 1 || l > 35))) continue
       bd = l + (b.driver ? 25 : 0); this.want = b
     }
     if (!this.want) return false
@@ -252,20 +252,20 @@ export class Brain {
     const out = this.bail(b)
     if (out === 'now' || this.still > 3.5) { c.use = !s.useKey; return }
     if (out === 'stop') { c.mz = -1; if (b.speed < 2.5) c.use = !s.useKey; return }
-    if (this.rideT < 5 && !b.rider && w.soldiers.some(q => q.alive && q.brain.want === b && dist2(q.pos, b.pos) < 30)) return // megvárja a társát
+    if (this.rideT < (b.truck ? 9 : 5) && (b.truck || !b.rider) && w.soldiers.some(q => q.alive && q.brain.want === b && dist2(q.pos, b.pos) < 30)) return // megvárja a társát
     if (!this.route.length) { const f = this.goal?.pos ?? w.flags.filter(f => f.home !== s.team)[s.id % C.flags].pos; this.route = path(w, b.pos, f, 0, s.id, true) }
     while (this.route.length > 1 && (dist2(this.route[0], b.pos) < 9 || dist2(this.route[1], b.pos) < dist2(this.route[0], this.route[1]))) this.route.shift()
     const to = this.route[0], way = yawTo(b.pos, to), onRoad = T.roadGap(b.pos.x, b.pos.z) < 2.2 && T.roadGap(to.x, to.z) < 2.2
     if ((this.look -= dt) <= 0) { // merre szabad az út
       this.look = 0.12
       const L = clamp(b.speed * 0.9, 6, 15), y = b.pos.y + 0.75, free = (h: number) => {
-        for (const e of [-0.65, 0.65]) { const x = b.pos.x + Math.cos(h) * e, z = b.pos.z - Math.sin(h) * e, dx = -Math.sin(h), dz = -Math.cos(h), up = clamp((T.height(x + dx * L, z + dz * L) - T.height(x, z)) / L, -0.7, 0.7) + 0.03, n = Math.hypot(1, up); if (T.ray({ x, y, z }, { x: dx / n, y: up / n, z: dz / n }, L).t < L - 0.1) return false }
+        for (const e of b.truck ? [-1.25, 1.25] : [-0.65, 0.65]) { const x = b.pos.x + Math.cos(h) * e, z = b.pos.z - Math.sin(h) * e, dx = -Math.sin(h), dz = -Math.cos(h), up = clamp((T.height(x + dx * L, z + dz * L) - T.height(x, z)) / L, -0.7, 0.7) + 0.03, n = Math.hypot(1, up); if (T.ray({ x, y, z }, { x: dx / n, y: up / n, z: dz / n }, L).t < L - 0.1) return false }
         return true
       }
       if (onRoad && !T.pit(b.pos.x, b.pos.z)) { this.dodge = 0; this.clear = true }
       else { this.clear = false; for (const o of [0, 0.25, -0.25, 0.5, -0.5, 0.85, -0.85, 1.3, -1.3]) { const v = this.dodge < 0 ? -o : o; if (free(way + v)) { this.dodge = v; this.clear = Math.abs(v) < 0.4; break } } }
     }
-    const off = angDiff(way + this.dodge, b.yaw), v = Math.abs(off) > 0.9 ? 3 : Math.abs(off) > 0.35 ? 7 : this.clear ? 30 : 6
+    const off = angDiff(way + this.dodge, b.yaw), v = Math.abs(off) > 0.9 ? 3 : Math.abs(off) > 0.35 ? (b.truck ? 5 : 7) : this.clear ? 30 : 6
     c.mx = clamp(-off * 2.4, -1, 1); c.mz = b.speed < v ? 1 : b.speed > v + 1.5 ? -1 : 0
     if (this.sideT > 0) { c.mz = -1; c.mx = -c.mx }
     c.yaw = b.yaw; c.pitch = 0; void sd
@@ -274,10 +274,11 @@ export class Brain {
   /** Utasként: kifelé figyel, lő, és a sofőrrel együtt száll le. */
   private ride(b: Bike, dt: number) {
     const { s, w, cmd: c } = this
-    this.rideT += dt; c.stance = 0
+    this.rideT += dt; c.stance = b.truck ? 1 : 0 // a platón guggolva
     this.still = Math.abs(b.speed) < 1 ? this.still + dt : 0
     const out = this.bail(b), human = b.driver?.human
-    if (out === 'now' || (out === 'stop' && !human && Math.abs(b.speed) < 3) || (!b.driver && Math.abs(b.speed) < 4) || this.still > (human ? 6 : 9) || (human && -b.pos.z * side(s.team) > C.zone - 120)) { c.use = !s.useKey; return }
+    if (out === 'now' || (out === 'stop' && !human && Math.abs(b.speed) < 3) || (!b.driver && Math.abs(b.speed) < 4) || this.still > (human ? 6 : 9) + (b.truck ? 6 : 0) || (human && -b.pos.z * side(s.team) > C.zone - 120)) { c.use = !s.useKey; return }
+    if (!armed(s)) { this.turn(b.yaw, 0, dt, 3); return }
     let foe: Soldier | null = null, fd = 105
     for (const q of w.soldiers) if (q.team !== s.team && q.alive && w.time - s.seen[q.id] < 1.2) { const d = dist(q.pos, s.pos); if (d < fd) { fd = d; foe = q } }
     if (foe) { const e = eye(foe); e.y -= 0.35; this.aim(e, foe.id, dt, fd); return }

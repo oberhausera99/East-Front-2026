@@ -2,7 +2,8 @@ import * as THREE from 'three'
 import { C, TEAM, WEAPONS } from './config.ts'
 import { SUB, clamp, lerp, rng, smooth, type Box, type Break, type House, type Terrain, type V3 } from './terrain.ts'
 import { angDiff, eyeH, type Drone, type Ev, type Soldier, type World } from './sim.ts'
-import { bev, bikeRig, box, cyl, droneRig, hand, itemGeos, leafMat, leafyGeos, limb, mat, merge, part, soldierRig, treeGeos, type BikeRig, type DroneRig, type Rig } from './models.ts'
+import { armed } from './bikes.ts'
+import { bev, bikeRig, truckRig, box, cyl, droneRig, hand, itemGeos, leafMat, leafyGeos, limb, mat, merge, part, soldierRig, treeGeos, type BikeRig, type DroneRig, type Rig } from './models.ts'
 import { WET, detailed, groundMat, textures } from './textures.ts'
 import { QUALITY, type Quality } from './post.ts'
 
@@ -109,7 +110,7 @@ export class View {
     this.grass = this.makeGrass(); this.setQuality(q)
     for (const q of w.soldiers) this.rigs.push(this.newRig(q))
     this.pop = new Float32Array(w.soldiers.length)
-    for (const b of w.bikes.list) { const r = bikeRig(); this.scene.add(r.root); this.bikes.push(r); this.tip.push(b.down ? 1 : 0) }
+    for (const b of w.bikes.list) { const r = (b.truck ? truckRig : bikeRig)(); this.scene.add(r.root); this.bikes.push(r); this.tip.push(b.down ? 1 : 0) }
     for (const f of w.flags) this.flags.push(this.flag(f.pos))
     const tg = new THREE.BoxGeometry(0.035, 0.035, 1).translate(0, 0, 0.5), tm = new THREE.MeshBasicMaterial({ color: 0xffd98a, fog: false })
     for (let i = 0; i < 48; i++) { const m = new THREE.Mesh(tg, tm); m.visible = false; m.frustumCulled = false; s.add(m); this.tracers.push({ m, life: 0 }) }
@@ -123,19 +124,28 @@ export class View {
     this.gun.add(g, arms, fist, this.muzzle); this.cam.add(this.gun); s.add(this.cam)
   }
 
+  /** Külső nézet járművön (V); célzáskor visszavált. */
+  tps = false; private out = false
   private bikes: BikeRig[] = []; private tip: number[] = []; private dust = 0
   private updateBikes(dt: number) {
     const w = this.w, T = w.terrain, cam = this.cam.position
     w.bikes.list.forEach((b, i) => {
       let r = this.bikes[i]
-      if (r.burnt === b.alive) { this.scene.remove(r.root); r = this.bikes[i] = bikeRig(!b.alive); this.scene.add(r.root); if (b.alive) this.tip[i] = 0 }
+      if (r.burnt === b.alive) { this.scene.remove(r.root); r = this.bikes[i] = (b.truck ? truckRig : bikeRig)(!b.alive); this.scene.add(r.root); if (b.alive) this.tip[i] = 0 }
       const l = Math.hypot(b.pos.x - cam.x, b.pos.z - cam.z); r.root.visible = l < 480; if (!r.root.visible) return
+      if (b.truck) {
+        r.root.position.set(b.pos.x, b.pos.y - (b.alive ? 0 : 0.14), b.pos.z); r.root.rotation.set(b.pitch, b.yaw, 0, 'YXZ'); r.lean.rotation.z = b.lean
+        for (const q of r.wheels) q.rotation.x = -b.dist / 0.41
+        for (const q of r.steer!) q.rotation.y = -b.steer * 0.5
+        r.fork.rotation.z = b.steer * 1.6
+      } else {
       this.tip[i] = lerp(this.tip[i], b.down ? 1 : 0, Math.min(1, dt * 7)); const k = this.tip[i], idle = !b.driver && !b.rider && !b.speed && !b.down
       r.root.position.set(b.pos.x, b.pos.y + k * 0.1, b.pos.z); r.root.rotation.set(b.pitch, b.yaw, 0, 'YXZ')
       r.lean.rotation.z = lerp(idle ? 0.16 : b.lean, 1.42, k); r.fork.rotation.y = -b.steer * 0.45 * (1 - k) * lerp(1, 0.35, Math.min(1, Math.abs(b.speed) / 14)) + (idle ? 0.35 : k * 0.5)
       for (const q of r.wheels) q.rotation.x = -b.dist / 0.34
+      }
       const v = Math.abs(b.speed)
-      if (v > 5 && l < 260 && b.ground && w.day.rain < 0.4 && Math.random() < dt * v * 1.1) this.fx.add(b.pos.x + Math.sin(b.yaw) * 0.9, b.pos.y + 0.2, b.pos.z + Math.cos(b.yaw) * 0.9, (Math.random() - 0.5) * 1.5, 0.9, (Math.random() - 0.5) * 1.5, 1.8, 0.4, 2.4, 0xa3937a, T.roadGap(b.pos.x, b.pos.z) < 4 ? 0.4 : 0.2)
+      if (v > 5 && l < 260 && b.ground && w.day.rain < 0.4 && Math.random() < dt * v * (b.truck ? 2 : 1.1)) this.fx.add(b.pos.x + Math.sin(b.yaw) * 0.9, b.pos.y + 0.2, b.pos.z + Math.cos(b.yaw) * 0.9, (Math.random() - 0.5) * 1.5, 0.9, (Math.random() - 0.5) * 1.5, 1.8, 0.4, 2.4, 0xa3937a, T.roadGap(b.pos.x, b.pos.z) < 4 ? 0.4 : 0.2)
       if (!b.alive && l < 300 && Math.random() < dt * 9) this.fx.add(b.pos.x, b.pos.y + 0.5, b.pos.z, 0.5, 1.8, 0.2, 3, 0.4, 2.6, 0x2a2623, 0.5)
     })
   }
@@ -527,14 +537,19 @@ export class View {
       } else if (me.alive) {
         this.eyeY = lerp(this.eyeY, eyeH[me.stance], Math.min(1, dt * 9))
         this.bobT = me.step * 2.1
-        const bk = me.bike, b = bk ? 0 : Math.min(1, me.speed / 5)
+        const bk = me.bike; this.out = !!bk && this.tps && this.ads < 0.3
+        const b = bk ? 0 : Math.min(1, me.speed / 5)
         cam.position.set(me.pos.x, me.pos.y + this.eyeY + Math.sin(this.bobT * 2) * 0.035 * b, me.pos.z)
-        if (bk) { const j = Math.abs(bk.speed) / 20 * (T.roadGap(bk.pos.x, bk.pos.z) < 3 ? 0.5 : 1); cam.position.y += (bk.driver === me ? -0.2 : 0.22) + Math.sin(this.time.value * 31) * 0.012 * j + Math.sin(this.time.value * 17) * 0.014 * j; if (bk.driver !== me) { cam.position.x += Math.cos(bk.yaw) * 0.26; cam.position.z -= Math.sin(bk.yaw) * 0.26 } }
+        if (bk) { const j = Math.abs(bk.speed) / 20 * (T.roadGap(bk.pos.x, bk.pos.z) < 3 ? 0.5 : 1); cam.position.y += (bk.truck ? (armed(me) ? 0 : -0.14) : bk.driver === me ? -0.2 : 0.22) + Math.sin(this.time.value * 31) * 0.012 * j + Math.sin(this.time.value * 17) * 0.014 * j; if (!bk.truck && bk.driver !== me) { cam.position.x += Math.cos(bk.yaw) * 0.26; cam.position.z -= Math.sin(bk.yaw) * 0.26 } }
         // motorról leugorva a kép a mozgás irányába dől
         const lean = me.tumble > 0 ? Math.sin((1 - me.tumble / C.tumble.time) * Math.PI) : 0, sideways = me.dx * Math.cos(me.yaw) - me.dz * Math.sin(me.yaw)
-        cam.rotation.set(me.pitch, me.yaw, Math.sin(this.bobT) * 0.006 * b - sideways * lean * 0.4 + (bk ? bk.lean * 0.55 : 0), 'YXZ')
+        cam.rotation.set(me.pitch, me.yaw, Math.sin(this.bobT) * 0.006 * b - sideways * lean * 0.4 + (bk && !this.out ? bk.lean * 0.55 : 0), 'YXZ')
+        if (this.out && bk) { // a jármű mögül, a tekintet irányában; fal vagy domb elé húzódik
+          const o = { x: bk.pos.x, y: bk.pos.y + (bk.truck ? 2.5 : 1.75), z: bk.pos.z }, cp = Math.cos(me.pitch - 0.12), d = { x: Math.sin(me.yaw) * cp, y: -Math.sin(me.pitch - 0.12), z: Math.cos(me.yaw) * cp }, far = bk.truck ? 8.5 : 5, l = Math.max(1.2, Math.min(far, T.ray(o, d, far).t - 0.35))
+          cam.position.set(o.x + d.x * l, o.y + d.y * l, o.z + d.z * l); cam.position.y = Math.max(cam.position.y, T.height(cam.position.x, cam.position.z) + 0.5)
+        }
       } else {
-        r.fall = Math.min(1, r.fall); const a = this.time.value * 0.15
+        this.out = false; r.fall = Math.min(1, r.fall); const a = this.time.value * 0.15
         const x = me.pos.x + Math.sin(a) * 6, z = me.pos.z + Math.cos(a) * 6
         cam.position.lerp(new THREE.Vector3(x, Math.max(T.height(x, z) + 1.2, me.pos.y + 3.4), z), Math.min(1, dt * 3)); cam.lookAt(me.pos.x, me.pos.y + 0.4, me.pos.z)
       }
@@ -550,7 +565,7 @@ export class View {
     // géppuska a kézben
     this.kick *= Math.exp(-dt * 18)
     const foot = !!me && me.alive && me.mode === 'foot'
-    this.gun.visible = foot && me.bike?.driver !== me
+    this.gun.visible = foot && armed(me) && !(me.bike && this.out)
     if (foot) {
       const k = this.ads, b = me.bike ? 0 : Math.min(1, me.speed / 5) * (1 - k * 0.8), run = me.speed > 4.8 && !me.bike ? 1 : 0, rl = me.reload > 0 ? Math.sin(Math.min(1, (WEAPONS[me.weapon].reload - me.reload) / 0.4, me.reload / 0.4) * 1.57) : 0
       this.gun.position.set(lerp(0.21, 0, k) + Math.cos(this.bobT) * 0.014 * b, lerp(-0.2, -0.185, k) + Math.sin(this.bobT * 2) * 0.012 * b - rl * 0.17, lerp(-0.46, -0.62, k) + this.kick * 0.045)
@@ -570,10 +585,10 @@ export class View {
     // katonák
     w.soldiers.forEach((s, i) => {
       const r = this.rigs[i], far = Math.hypot(s.pos.x - cam.position.x, s.pos.z - cam.position.z) > 560
-      r.root.visible = !far && !(s === me && s.alive && !drone)
+      r.root.visible = !far && !(s === me && s.alive && !drone && !(s.bike && this.out))
       if (!r.root.visible) return
       r.root.position.set(s.pos.x, s.pos.y, s.pos.z)
-      if (s.bike?.driver === s) r.root.rotation.y = s.bike.yaw; else if (s === me || r.root.rotation.y === 0) r.root.rotation.y = s.yaw; else r.root.rotation.y += angDiff(s.yaw, r.root.rotation.y) * Math.min(1, dt * 12)
+      if (s.bike && !armed(s)) r.root.rotation.y = s.bike.yaw; else if (s === me || r.root.rotation.y === 0) r.root.rotation.y = s.yaw; else r.root.rotation.y += angDiff(s.yaw, r.root.rotation.y) * Math.min(1, dt * 12)
       const k = Math.min(1, dt * 9), run = s.bike ? 0 : Math.min(1, s.speed / 5), sw = Math.sin(s.step * 2.1) * 0.75 * run, st = s.alive ? s.stance : 0, B = r.body
       r.fall = lerp(r.fall, s.alive ? 0 : 1, Math.min(1, dt * 6))
       this.pop[i] = lerp(this.pop[i], st, k)
@@ -583,11 +598,12 @@ export class View {
       r.legL.rotation.x = sw * (1 - p * 0.6) + bend * 1.25; r.legR.rotation.x = -sw * (1 - p * 0.6) - bend * 0.55; r.legL.scale.y = 1 - bend * 0.42; r.legR.scale.y = 1 - bend * 0.3
       r.torso.rotation.x = -0.05 - run * 0.16 - bend * 0.12
       r.legL.rotation.z = r.legR.rotation.z = 0
-      if (s.bike) { // ülve: térd előre, láb a lábtartón
+      if (s.bike?.truck) { if (!armed(s)) { B.position.y = -0.28; r.legL.rotation.x = r.legR.rotation.x = 1.45; r.torso.rotation.x = 0.05 } }
+      else if (s.bike) { // ülve: térd előre, láb a lábtartón
         B.position.y = -0.03; B.rotation.z = s.bike.lean; r.legL.rotation.x = r.legR.rotation.x = 0.75; r.legL.rotation.z = -0.32; r.legR.rotation.z = 0.32; r.legL.scale.y = r.legR.scale.y = 0.72; r.torso.rotation.x = s.bike.driver === s ? -0.32 : -0.05
       }      const flying = s.mode === 'drone'
       const gm = r.gun as THREE.Mesh; if (gm.geometry !== this.items[s.weapon]) gm.geometry = this.items[s.weapon]!
-      r.gun.visible = !flying && s.bike?.driver !== s; r.pad.visible = flying
+      r.gun.visible = !flying && armed(s); r.pad.visible = flying
       r.gun.rotation.x = p * 1.5 + (s.alive ? clamp(s.pitch, -0.8, 0.9) : 0); r.gun.position.y = 0.32 + p * 0.45
     })
     this.updateBikes(dt)

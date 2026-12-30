@@ -11,8 +11,8 @@ const T = w.terrain
 // sík, nyílt hely a halálzónában
 let spot = { x: 0, z: 0 }
 find: for (let z = 60; z < 500; z += 5) for (let x = -300; x < 300; x += 5) {
-  let ok = T.isFree(x, z, 20) && T.isFree(x + 12, z, 8); const h = T.height(x, z)
-  for (let a = 0; a < 16 && ok; a++) for (const r of [4, 9, 14]) { const X = x + Math.cos(a) * r, Z = z + Math.sin(a) * r; if (Math.abs(T.height(X, Z) - h) > 0.35 || T.treesNear(X, Z).length) ok = false }
+  let ok = T.isFree(x, z, 15) && T.isFree(x + 12, z, 6); const h = T.height(x, z)
+  for (let a = 0; a < 16 && ok; a++) for (const r of [4, 9, 14]) { const X = x + Math.cos(a) * r, Z = z + Math.sin(a) * r; if (Math.abs(T.height(X, Z) - h) > 0.6 || T.treesNear(X, Z).length) ok = false }
   if (ok) { spot = { x, z }; break find }
 }
 assert(spot.z, 'nincs sík hely')

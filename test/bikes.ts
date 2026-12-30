@@ -5,11 +5,11 @@ import { C, side } from '../src/config.ts'
 import type { Bike } from '../src/bikes.ts'
 import { v3 } from '../src/terrain.ts'
 const w = new World(7), T = w.terrain, cmds = new Map<number, Cmd>()
-for (const L of T.roads) for (const q of L) { assert(T.roadGap(q.x, q.z) < 2 && T.sample(T.marsh, q.x, q.z) < 0.3); const p = v3(q.x, T.height(q.x, q.z), q.z); T.push(p, 0.6, 1.5); assert(Math.hypot(p.x - q.x, p.z - q.z) < 0.01, 'akadály az úton') }
-assert(w.bikes.list.length === C.bike.count && w.bikes.list.every(b => T.roadGap(b.pos.x, b.pos.z) < 5 && b.pos.z * side(b.home) > 100), 'motorok az utak mentén'); console.log('utak rendben, hossz:', T.roads.reduce((a, L) => a + L.length * 4, 0), 'm')
+for (const L of T.roads) for (const q of L) { assert(T.roadGap(q.x, q.z) < 2 && T.sample(T.marsh, q.x, q.z) < 0.3); const p = v3(q.x, T.height(q.x, q.z), q.z); T.push(p, 1.15, 1.5); assert(Math.hypot(p.x - q.x, p.z - q.z) < 0.01, 'akadály az úton') }
+assert(w.bikes.list.length === C.bike.count + C.truck.count && [0, 1].every(h => w.bikes.list.filter(b => b.truck && b.home === h).length === 1) && w.bikes.list.every(b => T.roadGap(b.pos.x, b.pos.z) < 6 && b.pos.z * side(b.home) > 100), 'motorok az utak mentén'); console.log('utak rendben, hossz:', T.roads.reduce((a, L) => a + L.length * 4, 0), 'm')
 for (const s of w.soldiers) { s.human = true; s.alive = false; s.respawn = 1e9 }
 const inf = (t: number) => w.soldiers.filter(s => s.team === t && s.role === 'inf'), [a, b] = inf(0), foe = inf(1)[0], op = w.soldiers.find(s => s.team === 1 && s.role === 'op')!
-const put = (s: Soldier, x: number, z: number) => { Object.assign(s, { alive: true, hp: 100, shield: 0, tumble: 0, useKey: false }); Object.assign(s.pos, { x, z, y: T.height(x, z) }) }
+const put = (s: Soldier, x: number, z: number) => { Object.assign(s, { alive: true, hp: 100, shield: 0, tumble: 0, useKey: false, ground: true, vy: 0 }); Object.assign(s.pos, { x, z, y: T.height(x, z) }) }
 const run = (sec: number, f?: () => void) => { for (let i = 0; i < sec * 30; i++) { w.step(1 / 30, cmds); f?.() } }, cmd = (s: Soldier, c: Partial<Cmd>) => cmds.set(s.id, { ...emptyCmd(), ...c })
 const edge = T.roads[0], at = (k: Bike, i: number) => { const p = edge[i], q = edge[i + 1]; Object.assign(k, { driver: null, rider: null, speed: 0, down: false, alive: true, free: 0, steer: 0, lean: 0, yaw: Math.atan2(p.x - q.x, p.z - q.z) }); k.pos.x = p.x; k.pos.z = p.z; k.pos.y = T.height(p.x, p.z) }
 const k = w.bikes.list[0]; for (const o of w.bikes.list) if (o !== k) { o.alive = false; o.back = 1e9 }
@@ -32,5 +32,22 @@ const mount = (s: Soldier) => { put(s, k.pos.x + 1.2, k.pos.z); cmd(s, { use: tr
 { // fának ütközés
   const t = T.trees.find(t => t.r > 0.2 && T.roadGap(t.x, t.z) > 20 && Math.abs(t.z) < 500 && Math.abs(t.x) < 300 && T.sample(T.marsh, t.x, t.z) < 0.1 && T.isFree(t.x, t.z, 9))!
   at(k, 60); a.bike = b.bike = null; put(a, 0, 0); k.pos.x = t.x; k.pos.z = t.z + 2.5; k.pos.y = T.height(k.pos.x, k.pos.z); k.yaw = 0; w.bikes.board(a, k); k.speed = 12; k.ground = true; cmd(a, { mz: 1 }); run(0.5); assert(k.down && !a.bike && a.hp < 100, 'nagy ütközésnél bukás'); console.log('bukás után életerő', a.hp.toFixed(0))
+}
+{ // platós kocsi
+  const c = w.bikes.list.find(b => b.truck)!, men = inf(0), P = edge[90], Q = edge[91]; for (const s of w.soldiers) { if (s.bike) w.bikes.leave(s, 'dead'); s.alive = false; s.respawn = 1e9 } k.alive = false; k.back = 1e9
+  const reset = (i = 90) => { for (const s of w.soldiers) if (s.bike) w.bikes.leave(s, 'dead'); const P = edge[i], Q = edge[i + 1]; Object.assign(c, { driver: null, rider: null, bed: [], speed: 0, down: false, alive: true, back: 0, free: 0, steer: 0, idle: 0, yaw: Math.atan2(P.x - Q.x, P.z - Q.z) }); Object.assign(c.pos, { x: P.x, z: P.z, y: T.height(P.x, P.z) }) }
+  const from = (s: Soldier, x: number, f: number) => { const sn = Math.sin(c.yaw), cs = Math.cos(c.yaw); put(s, c.pos.x + x * cs - f * sn, c.pos.z - x * sn - f * cs); cmd(s, { use: true }); run(0.05); cmd(s, {}); run(0.05) }
+  const load = () => { from(men[0], -1.8, 0); from(men[1], 1.8, 0); for (const s of men.slice(2, 10)) from(s, 0, -3.3) }
+  reset(); load(); assert(c.driver === men[0] && c.rider === men[1] && c.bed.length === 8, `ülések ${c.driver?.id} ${c.rider?.id} ${c.bed.length}`)
+  put(foe, 0, 0); foe.pos.x = c.pos.x + 2; foe.pos.z = c.pos.z; cmd(foe, { use: true }); run(0.05); cmd(foe, {}); assert(!foe.bike, 'ellenség nem szállhat be'); foe.alive = false
+  const m = men[4].mag[3], n = men[1].mag[3], o = men[0].mag[3]; for (const s of [men[4], men[1], men[0]]) cmd(s, { fire: true, yaw: 1, weapon: 3 }); run(1); assert(men[4].mag[3] < m && men[1].mag[3] === n && men[0].mag[3] === o, 'csak a platóról lehet lőni'); for (const s of men) cmd(s, {})
+  let top = 0; const drive = () => { const near = edge.reduce((m, q, i) => (Math.hypot(q.x - c.pos.x, q.z - c.pos.z) < Math.hypot(edge[m].x - c.pos.x, edge[m].z - c.pos.z) ? i : m), 0), q = edge[Math.min(near + 4, edge.length - 1)]; let d = Math.atan2(c.pos.x - q.x, c.pos.z - q.z) - c.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); cmd(men[0], { mz: 1, mx: Math.max(-1, Math.min(1, -d * 2.5)) }); top = Math.max(top, c.speed) }
+  run(12, drive); assert(top > C.sprint * 2 && top < C.bike.road && top < C.droneSpeed, 'végsebesség ' + top); assert(c.bed.every(s => Math.hypot(s.pos.x - c.pos.x, s.pos.z - c.pos.z) < 2.9 && s.pos.y > c.pos.y + 0.5))
+  // a vezető kiugrik: gurul tovább kormányozhatatlanul, de nem borul fel; a többiek rajta maradnak vagy ütközéskor leesnek
+  const x = c.pos.x, z = c.pos.z; cmd(men[0], { use: true }); run(0.05); cmd(men[0], {}); assert(!men[0].bike && men[0].tumble > 0 && !c.driver && c.speed > 8); cmd(men[1], { mz: 1, mx: 1 }); let t = 0; while (Math.abs(c.speed) > 0.01 && t < 40) { run(1 / 30); t += 1 / 30 } const far = Math.hypot(c.pos.x - x, c.pos.z - z); assert(c.alive && !c.down && t < 30 && far > 5); console.log('kocsi', top.toFixed(1), 'm/s; vezető nélkül', t.toFixed(1), 'mp,', far.toFixed(0), 'm')
+  // közeli drón: a kocsi megsemmisül, a platón ülők meghalnak
+  reset(100); load(); (w as unknown as { explode: (...q: unknown[]) => void }).explode(v3(c.pos.x, c.pos.y + 1.6, c.pos.z), op, C.blast, C.blastKill, 'drone', false); assert(!c.alive && men.slice(0, 10).filter(s => s.alive).length <= 2, 'túlélők ' + men.filter(s => s.alive).length); console.log('telitalálat után élők:', men.slice(0, 10).filter(s => s.alive).length)
+  // a drón a karosszériának ütközve robban; gyalog nem lehet átmenni rajta
+  reset(110); assert(w.bikes.struck(v3(c.pos.x, c.pos.y + 1, c.pos.z)) && !w.bikes.struck(v3(c.pos.x, c.pos.y + 4, c.pos.z))); const g = men[0]; put(g, c.pos.x, c.pos.z); run(0.05); const d = w.bikes.gap(c, g.pos); assert(d > 0.3, 'benne áll ' + d)
 }
 console.log('rendben')

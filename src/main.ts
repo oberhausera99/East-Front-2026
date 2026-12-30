@@ -35,7 +35,7 @@ hud.onMotion = () => sound.beep(1180, 0.07, 0.1)
 let world = new World(newSeed()), view = new View(world, quality), me: Soldier | null = null
 let state: 'menu' | 'play' | 'pause' | 'end' = 'menu', menuT = 0
 const pick = { team: 0 as Team, role: 'inf' as Role, diff: 1 }
-let rideYaw: number | null = null, wasFlying = false, footLook = { yaw: 0, pitch: 0 }, mapOpen = false
+let viewKey = false, rideYaw: number | null = null, wasFlying = false, footLook = { yaw: 0, pitch: 0 }, mapOpen = false
 
 function newSeed() { return Math.floor(Math.random() * 1e6) }
 function resize() {
@@ -62,7 +62,7 @@ for (const id of ['team', 'role', 'diff'] as const) $(id).addEventListener('clic
   const v = b.dataset.v!
   if (id === 'team') pick.team = Number(v) as Team; else if (id === 'role') pick.role = v as Role; else pick.diff = Number(v)
 })
-$('keys').innerHTML = [['', 'Gyalogos'], ['WASD, egér', 'mozgás, nézelődés'], ['1 2 3 4, görgő', 'kés, pisztoly, géppuska, kézigránát'], ['Q', 'előző tárgy'], ['Bal / jobb gomb', 'lövés, szúrás / célzás'], ['Jobb gomb gránáttal', 'tartva kibiztosítja és egyre messzebbre céloz, elengedve eldobja'], ['Shift', 'futás'], [desktop ? 'Ctrl nyomva' : 'C', 'guggolás, kisebb visszarúgással'], ['X', 'hasalás, a legkisebb visszarúgással'], ['Szóköz', 'ugrás, felállás'], ['E nyomva', 'zászló kitűzése vagy levétele'], ['E motornál', 'felszállás (társ mögé is), leszállás, menet közben leugrás'], ['Motoron', 'W gáz, S fék, A és D kormány; az utas lőhet'], ['R', 'tárazás'],
+$('keys').innerHTML = [['', 'Gyalogos'], ['WASD, egér', 'mozgás, nézelődés'], ['1 2 3 4, görgő', 'kés, pisztoly, géppuska, kézigránát'], ['Q', 'előző tárgy'], ['Bal / jobb gomb', 'lövés, szúrás / célzás'], ['Jobb gomb gránáttal', 'tartva kibiztosítja és egyre messzebbre céloz, elengedve eldobja'], ['Shift', 'futás'], [desktop ? 'Ctrl nyomva' : 'C', 'guggolás, kisebb visszarúgással'], ['X', 'hasalás, a legkisebb visszarúgással'], ['Szóköz', 'ugrás, felállás'], ['E nyomva', 'zászló kitűzése vagy levétele'], ['E járműnél', 'beszállás (a kocsinál a volánhoz, az anyósülésre vagy a platóra, ahol épp állsz), kiszállás, menet közben leugrás'], ['Járművön', 'W gáz, S fék és tolatás, A és D kormány; a motor utasa és a platón ülők lőhetnek'], ['V járművön', 'külső vagy belső nézet'], ['R', 'tárazás'],
   ['', 'Drónkezelő'], ['F', 'drón indítása, kilépés gyalogos módba'], ['W, egér', 'repülés arra, amerre nézel'], [desktop ? 'Szóköz / Ctrl' : 'Szóköz / C', 'emelkedés / süllyedés'], ['Shift', 'turbó, jobban meríti az akkut'], ['Bal gomb', 'robbantás'], [desktop ? 'Ctrl nyomva' : 'C nyomva', 'a talaj közelében óvatos leszállás'], ['E', 'hőkamera ki és be, jobban meríti az akkut'],
   ['', 'Általános'], ['T kétszer', 'szerepváltás menet közben'], ['M / Tab', 'térkép / eredmények'], ['N', 'hang ki és be'], ['Esc', 'szünet'], ...(desktop ? [['F11', 'teljes képernyő']] : [])].map(([a, b]) => (a ? `<b>${a}</b><span>${b}</span>` : `<h3>${b}</h3>`)).join('')
 if (matchMedia('(pointer: coarse)').matches) { input.setupTouch($('touch')); document.body.classList.add('touch') }
@@ -134,7 +134,8 @@ function frame(now: number) {
       if (me.bike && me.alive) { // a tekintet együtt fordul a motorral
         if (rideYaw !== null) input.yaw += me.bike.yaw - rideYaw
         else if (me.bike.driver === me) input.yaw = me.bike.yaw
-        rideYaw = me.bike.yaw; input.stance = 0
+        rideYaw = me.bike.yaw; input.stance = me.bike.bed.includes(me) && input.stance ? 1 : 0
+        const v = input.keys.has('KeyV') || input.held.has('KeyV'); if (v && !viewKey) view.tps = !view.tps; viewKey = v
       } else rideYaw = null
       const c = input.cmd()
       cmds.set(me.id, c)
@@ -151,7 +152,7 @@ function frame(now: number) {
     world.events.length = 0
     view.update(dt, me, !!me && !!cmds.get(me.id)?.ads && (me.weapon === 2 || me.weapon === 3), menuT)
     if (me) {
-      sound.update(world, me, ear, yaw); hud.update(dt, view.cam)
+      sound.update(world, me, ear, yaw); hud.update(dt, view.cam, view.tps)
       if (mapOpen) hud.bigMap()
       const tab = input.keys.has('Tab')
       if (tab !== scoreShown) { scoreShown = tab; if (tab) { $('map').hidden = true; $('alert').textContent = '' } $('modal').hidden = !tab; $('mT').textContent = 'Állás'; $('mS').textContent = ''; $('mB').innerHTML = hud.table(); document.querySelector<HTMLElement>('.btns')!.hidden = tab; tableHtml = '' }

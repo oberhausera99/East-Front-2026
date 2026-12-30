@@ -41,7 +41,7 @@ export class Terrain {
   forest = new Float32Array(NX * NZ)
   dirt = new Float32Array(NX * NZ)
   /** Földutak középvonala, és minden rácspont előjeles távolsága a legközelebbi úttól (messzebb: 99). */
-  roads: V3[][] = []
+  roads: V3[][] = []; widths: number[] = []
   off = new Float32Array(NX * NZ).fill(99)
   trees: Tree[] = []
   boxes: Box[] = []
@@ -120,38 +120,49 @@ export class Terrain {
       }
   }
   /**
-   * Földutak: egy-egy végig a pálya két szélén, a hátországokban keresztben összekötve, és rövid leágazások befelé.
+   * Földutak: főút a pálya közepén, egy-egy út a két szélén, a hátországokban keresztben összekötve, közöttük kisebb-nagyobb összekötő utak és csapások.
+   * Mindnek saját szélessége van; az `off` távolság ezzel osztva értendő, így a keskeny és a széles út is ugyanúgy számolható.
    * A nyomvonal kisimítja a talajt, kiszárítja a mocsarat és kitisztítja az erdőt; ez is középpontosan szimmetrikus.
    */
   private pave(r: () => number) {
-    const S = 4, p = [r() * 6.28, r() * 6.28, r() * 6.28], end = C.zone + C.safe - 45, X = (z: number) => 362 + 12 * Math.sin(z / 97 + p[0]) + 6 * Math.sin(z / 41 + p[1])
-    const lines: V3[][] = []
+    const S = 4, p = [r() * 6.28, r() * 6.28, r() * 6.28], end = C.zone + C.safe - 35, X = (z: number) => 362 + 12 * Math.sin(z / 97 + p[0]) + 6 * Math.sin(z / 41 + p[1])
+    const lines: V3[][] = [], wide: number[] = [], put = (L: V3[], w: number) => { lines.push(L); wide.push(w) }
     const edge: V3[] = []; for (let z = -end; z <= end; z += S) edge.push(v3(X(z), 0, z))
-    lines.push(edge)
+    put(edge, 1)
     const cz = (x: number) => C.zone + 42 + 8 * Math.sin(x / 70 + p[2]), cross: V3[] = [], x1 = X(cz(362)), x0 = -X(-cz(-362))
     for (let x = x0; x < x1; x += S) cross.push(v3(x, 0, cz(x))); cross.push(v3(x1, 0, cz(x1)))
-    lines.push(cross)
+    put(cross, 1.15)
+    const A = 45 + r() * 25, B = 12 + r() * 10, W = 120 + r() * 50, mid = (z: number) => A * Math.sin(z / W) + B * Math.sin(z / 47), main: V3[] = [] // főút középen
+    let mz = 0; for (; mz < cz(mid(mz)); mz += S) main.push(v3(mid(mz), 0, mz)); main.push(v3(mid(mz), 0, cz(mid(mz))))
+    put(main, 1.4)
+    const bz = (x: number) => end - 4 + 3 * Math.sin(x / 50 + p[0]), rear: V3[] = [] // hátsó csapás
+    for (let x = -X(-end); x < X(end); x += S) rear.push(v3(x, 0, bz(x))); put(rear, 0.75)
+    for (const x0 of [-225, -75, 75, 225]) { const b: V3[] = [], w = 6 + r() * 8; let z = cz(x0); for (; z < bz(x0); z += S) b.push(v3(x0 + w * Math.sin((z - cz(x0)) / 30), 0, z)); if (r() < 0.75) put(b, 0.72) }
     for (const s of [1, -1]) {
-      const z0 = s * (190 + r() * 150), a = 14 + r() * 16, w = 55 + r() * 25, from = X(z0), to = 130 + r() * 90, b: V3[] = []
-      for (let x = from; x > to; x -= S) b.push(v3(x, 0, z0 + a * Math.sin((from - x) / w)))
-      lines.push(b)
+      const z0 = s * (190 + r() * 150), a = 14 + r() * 16, w = 55 + r() * 25, link = (z0: number, a: number, w: number, to: number, width: number) => { // a szélső úttól befelé; to = 0: a főútig
+        const from = X(z0), b: V3[] = []
+        for (let x = from; x > to; x -= S) { const z = z0 + a * Math.sin((from - x) / w); if (!to && x < mid(z)) break; b.push(v3(x, 0, z)) }
+        put(b, width)
+      }
+      link(z0, a, w, 0, 1); link(s * (400 + r() * 130), 10 + r() * 14, 45 + r() * 25, 0, 0.75)
+      if (r() < 0.7) link(s * (70 + r() * 50), 6 + r() * 8, 40 + r() * 20, 120 + r() * 100, 0.72)
     }
-    for (const L of lines) this.roads.push(L, L.map(q => v3(-q.x, 0, -q.z)))
+    lines.forEach((L, i) => { this.roads.push(L, L.map(q => v3(-q.x, 0, -q.z))); this.widths.push(wide[i], wide[i]) })
     for (const L of this.roads) {
       const raw = L.map(q => this.height(q.x, q.z))
       L.forEach((q, i) => { let n = 0, y = 0; for (let k = -8; k <= 8; k++) { const v = raw[clamp(i + k, 0, L.length - 1)]; y += v; n++ } q.y = Math.max(0.9, y / n) })
     }
-    // a becsatlakozó végek a hosszanti út magasságához igazodnak
+    // a becsatlakozó végek a korábbi (nagyobb) utak magasságához igazodnak
     for (const L of this.roads.slice(2)) for (const e of [0, L.length - 1]) {
       let best: V3 | null = null, bd = 9
-      for (const M of this.roads.slice(0, 2)) for (const q of M) { const d = Math.hypot(q.x - L[e].x, q.z - L[e].z); if (d < bd) { bd = d; best = q } }
+      for (const M of this.roads.slice(0, this.roads.indexOf(L) & ~1)) for (const q of M) { const d = Math.hypot(q.x - L[e].x, q.z - L[e].z); if (d < bd) { bd = d; best = q } }
       if (best) { const dy = best.y - L[e].y; for (let i = 0; i < 12 && i < L.length; i++) L[e ? e - i : i].y += dy * (1 - smooth(1, 12, i)) }
     }
     const R = 30, near = new Float32Array(NX * NZ).fill(99), top = new Float32Array(NX * NZ)
-    for (const L of this.roads) for (let i = 0; i + 1 < L.length; i++) {
+    for (const [n, L] of this.roads.entries()) for (let i = 0, w = this.widths[n]; i + 1 < L.length; i++) {
       const a = L[i], b = L[i + 1], dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz
       for (let j = Math.max(0, Math.ceil((a.z - R - Z0) / CELL)); j <= Math.min(NZ - 1, (a.z + R - Z0) / CELL); j++) for (let q = Math.max(0, Math.ceil((a.x - R - X0) / CELL)); q <= Math.min(NX - 1, (a.x + R - X0) / CELL); q++) {
-        const px = X0 + q * CELL - a.x, pz = Z0 + j * CELL - a.z, t = clamp((px * dx + pz * dz) / l2, 0, 1), d = Math.hypot(px - dx * t, pz - dz * t), k = j * NX + q
+        const px = X0 + q * CELL - a.x, pz = Z0 + j * CELL - a.z, t = clamp((px * dx + pz * dz) / l2, 0, 1), d = Math.hypot(px - dx * t, pz - dz * t) / w, k = j * NX + q
         if (d < near[k]) { near[k] = d; this.off[k] = d * (px * dz - pz * dx < 0 ? -1 : 1); top[k] = lerp(a.y, b.y, t) }
       }
     }

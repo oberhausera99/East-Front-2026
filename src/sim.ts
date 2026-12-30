@@ -1,7 +1,7 @@
 import { BREAK, C, DAY, DAY_LEN, NADE, THERMAL, WEAPONS, WEATHER, side, type Slot, type Team } from './config.ts'
 import { Terrain, clamp, dist, dist2, lerp, rng, smooth, v3, type Break, type V3 } from './terrain.ts'
 import { Brain } from './bots.ts'
-import { Bikes, type Bike } from './bikes.ts'
+import { armed, Bikes, type Bike } from './bikes.ts'
 
 /** Egy játékos (ember vagy bot) egy képkockányi szándéka. Többjátékos módban ez megy majd a hálózaton. */
 export type Cmd = {
@@ -186,8 +186,8 @@ export class World {
     if (this.tick % 30 === 0) for (const t of [0, 1] as Team[]) {
       if (this.deep(t, C.zone)) { if (this.time - this.broke[t] > 40) this.events.push({ t: 'attack', team: t, breach: true }); this.broke[t] = this.time }
       this.assign(t)
-      const near = this.deep(t, C.zone - C.gather - 40)
-      this.assault[t] = this.att === t && near >= (this.assault[t] ? 2 : C.wave)
+      const near = this.deep(t, C.zone - C.gather - 40), wave = this.time > C.matchTime ? 2 : C.wave // hosszabbításban már ketten is rohamoznak
+      this.assault[t] = this.att === t && near >= (this.assault[t] ? Math.min(2, wave - (wave < 3 ? 1 : 0)) : wave)
     }
   }
   /** Annyi bot véd, amennyi betörő indokolja: visszaszorítva szinte mindenki, nyomulás közben csak néhányan. */
@@ -195,7 +195,7 @@ export class World {
     const sd = side(t), foes = this.deep((1 - t) as Team), up = !this.late && this.flags.some(f => f.home === t && f.up), n = foes * (this.att === 1 - t ? C.guardBack : C.guardEven)
     const men = this.soldiers.filter(s => s.team === t && s.role === 'inf' && s.alive && !s.human && s.pos.z * sd > 0)
       .sort((a, b) => (b.pos.z * sd + (this.defenders.has(b.id) ? 150 : 0)) - (a.pos.z * sd + (this.defenders.has(a.id) ? 150 : 0)))
-    const want = Math.ceil(Math.min(C.guardMax, Math.max(n, up ? 3 : 0)))
+    const want = Math.ceil(Math.min(this.time > C.matchTime ? C.guardMax / 2 : C.guardMax, Math.max(n, up ? 3 : 0)))
     for (const s of this.soldiers) if (s.team === t) this.defenders.delete(s.id)
     for (const s of men.slice(0, want)) this.defenders.add(s.id)
   }
@@ -250,7 +250,7 @@ export class World {
     let v = lerp(open, [0.45, 0.27, 0.12][st], f)
     v = lerp(v, [0.75, 0.38, 0.17][st], m)
     v *= s.speed < 0.3 ? 0.5 : s.speed < 2.4 ? 0.8 : s.speed < 4.5 ? 1 : 1.6
-    if (s.bike) v *= s.bike.speed > 3 ? 1.35 : 1.15 // a motor és a porfelhője messziről feltűnő
+    if (s.bike) v *= (s.bike.speed > 3 ? 1.35 : 1.15) * (s.bike.truck ? 1.35 : 1) // a jármű és a porfelhője messziről feltűnő
     v *= this.day.eyes
     if (this.time - s.firedAt < 1.5) v += 0.9
     return v
@@ -349,7 +349,9 @@ export class World {
     const tap = c.use && !s.useKey; s.useKey = c.use
     if (s.bike) {
       if (tap) this.bikes.leave(s, 'off')
-      if (s.bike) { if (s.bike.driver === s) { this.bikes.steer(s, c); s.adsKey = c.ads; s.fireKey = c.fire } else this.arms(s, c, dt); return }
+      if (s.bike) { if (s.bike.driver === s) this.bikes.steer(s, c)
+        if (armed(s)) { if (s.bike.truck) s.stance = c.stance ? 1 : 0; this.arms(s, c, dt) } else { s.adsKey = c.ads; s.fireKey = c.fire }
+        return }
     } else if (tap && s.ground && !s.cook && s.tumble <= 0) {
       const b = this.bikes.near(s); if (b && !this.flags.some(f => dist2(f.pos, s.pos) < C.flagRadius && this.canUse(s, f))) { this.bikes.board(s, b); return }
     }
@@ -386,7 +388,7 @@ export class World {
     const slope = (T.height(p.x + dx, p.z + dz) - T.height(p.x, p.z))
     v *= clamp(1 - slope * 0.55, 0.3, 1.1)
     p.x += dx * v * dt; p.z += dz * v * dt
-    T.push(p, 0.35, [1.6, 1.15, 0.5][s.stance])
+    T.push(p, 0.35, [1.6, 1.15, 0.5][s.stance]); this.bikes.block(p, 0.35)
     p.x = clamp(p.x, -C.halfW, C.halfW); p.z = clamp(p.z, -C.zone - C.safe, C.zone + C.safe)
     if (s.role === 'op') { const sd = side(s.team), l = Math.min(this.base(s.team) + 1, oz * sd); if (p.z * sd < l) p.z = sd * l } // ha a front visszahúzódik, ottmaradhat, de előrébb nem mehet
     const moved = Math.hypot(p.x - ox, p.z - oz) / Math.max(dt, 1e-4)
@@ -582,6 +584,7 @@ export class World {
     if (touch && !c.fire && this.touchdown(d, v)) return
     d.signal = 1 - smooth(C.signalFade, C.signalLost, -d.pos.z * sd - this.radio[s.team])
     if (d.signal <= 0.01 || d.battery <= 0) { this.events.push({ t: 'lost', drone: d, why: d.battery <= 0 ? 'battery' : 'signal' }); this.drop(d); return }
+    if (this.bikes.struck(d.pos)) crash = true
     if (c.fire || crash) this.detonate(d)
   }
 

@@ -1,10 +1,11 @@
 import * as THREE from 'three'
 import { C, DAY, NADE, TEAM, WEAPONS, side, type Team } from './config.ts'
+import { armed, crew } from './bikes.ts'
 import { clamp, dist, dist2, lerp, smooth, type V3 } from './terrain.ts'
 import { nadeStep, throwVel, type How, dirOf, eye, eyeH, hitBody, type Ev, type Soldier, type World } from './sim.ts'
 
 export const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
-const TOOL: Record<How, string> = { knife: 'kés', pistol: 'pisztoly', mg: 'géppuska', grenade: 'kézigránát', drone: 'drón', collapse: 'ráomlott ház', bike: 'motorbaleset', switch: '' }
+const TOOL: Record<How, string> = { knife: 'kés', pistol: 'pisztoly', mg: 'géppuska', grenade: 'kézigránát', drone: 'drón', collapse: 'ráomlott ház', bike: 'baleset', switch: '' }
 const BY: Record<How, string> = { knife: 'megkéselt', pistol: 'pisztollyal lőtt le', mg: 'géppuskával lőtt le', grenade: 'kézigránáttal ölt meg', drone: 'drónnal ölt meg', collapse: 'rád omlasztotta a házat', bike: '', switch: '' }
 
 export class Hud {
@@ -59,7 +60,7 @@ export class Hud {
       const k = e.killer
       if (k) this.killLine(k, e.victim, e.how, e.head)
       if (k === me && e.victim !== me) { this.hitT = 0.4; this.hitKill = true; if (e.how === 'drone') this.say('Telitalálat', 2) }
-      if (e.victim === me) this.killer = k ? (k === me ? 'Felrobbantottad magad' : `${k.name} ${BY[e.how]}${e.head ? ' (fejlövés)' : ''}`) : e.how === 'switch' ? 'Szerepváltás' : e.how === 'bike' ? 'Leestél a motorról' : ''
+      if (e.victim === me) this.killer = k ? (k === me ? 'Felrobbantottad magad' : `${k.name} ${BY[e.how]}${e.head ? ' (fejlövés)' : ''}`) : e.how === 'switch' ? 'Szerepváltás' : e.how === 'bike' ? 'Járműbaleset' : ''
     } else if (e.t === 'down') { this.line(e.by === me ? 'Lelőttél egy drónt' : `${e.by.name} lelőtt egy drónt`, TEAM[e.by.team].css); if (e.by === me) this.say('Drón lelőve, vigyázz, ahol becsapódik!', 2); if (e.drone.owner === me) this.say('Lelőtték a drónodat', 2.5) }
     else if (e.t === 'lost' && e.drone.owner === me) this.say(e.why === 'battery' ? 'Lemerült a drón' : 'Megszakadt a jel', 2.5)
     else if (e.t === 'boom' && me.mode === 'foot' && me.role === 'op' && me.alive) { /* a drónvesztést az üzenet a cd-ből mutatja */ }
@@ -103,7 +104,10 @@ export class Hud {
       const a = X(f.pos), b = Y(f.pos); g.strokeStyle = '#14160f'; g.lineWidth = u; g.fillStyle = f.up ? TEAM[1 - f.home].css : '#f4efdf'
       g.fillRect(a - u, b - 11 * u, 2 * u, 12 * u); g.beginPath(); g.moveTo(a + u, b - 11 * u); g.lineTo(a + 11 * u, b - 7.5 * u); g.lineTo(a + u, b - 4 * u); g.closePath(); g.fill(); g.stroke()
     }
-    for (const b of w.bikes.list) if (b.alive && !b.driver && !b.rider) { // gazdátlan motorok: két kerék
+    for (const b of w.bikes.list) if (b.alive && b.truck) { // platós kocsi: felülnézeti jel
+      if (crew(b).some(q => q.team !== me.team)) continue
+      const yw = b.yaw + (s < 0 ? Math.PI : 0); g.save(); g.translate(X(b.pos), Y(b.pos)); g.rotate(-yw); g.fillStyle = '#ffd98a'; g.strokeStyle = '#14160f'; g.lineWidth = 1.2 * u; g.beginPath(); g.rect(-3.6 * u, -8 * u, 7.2 * u, 16 * u); g.fill(); g.stroke(); g.beginPath(); g.moveTo(-3.6 * u, -2 * u); g.lineTo(3.6 * u, -2 * u); g.stroke(); g.restore()
+    } else if (b.alive && !b.driver && !b.rider) { // gazdátlan motorok: két kerék
       const a = X(b.pos), d = Y(b.pos); g.lineWidth = 3.4 * u; g.strokeStyle = '#14160f'; for (let k = 0; k < 2; k++) { g.beginPath(); g.arc(a - 3 * u, d, 1.9 * u, 0, 7); g.moveTo(a + 4.9 * u, d); g.arc(a + 3 * u, d, 1.9 * u, 0, 7); g.stroke(); g.lineWidth = 1.5 * u; g.strokeStyle = '#ffd98a' }
     }
     for (const q of w.soldiers) {
@@ -148,7 +152,7 @@ export class Hud {
     g.shadowBlur = 0
   }
 
-  update(dt: number, cam: THREE.PerspectiveCamera) {
+  update(dt: number, cam: THREE.PerspectiveCamera, view3 = false) {
     const { w, me, g } = this, W = innerWidth, H = innerHeight, d = me.drone, fly = me.mode === 'drone' && me.alive
     this.clear(); this.hitT -= dt; this.msgT -= dt
     const v = new THREE.Vector3(), proj = (p: V3, up = 0) => { v.set(p.x, p.y + up, p.z).project(cam); return v.z < 1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05 ? { x: (v.x * 0.5 + 0.5) * W, y: (-v.y * 0.5 + 0.5) * H } : null }
@@ -162,7 +166,8 @@ export class Hud {
         g.globalAlpha = clamp(1.25 - l / 400, 0.5, 1); font(l < 60 ? 18 : 15); out(l < 40 ? name : `${name} · ${Math.round(l)} m`, p.x, p.y - 11, css)
         g.beginPath(); g.moveTo(p.x - 6, p.y - 6); g.lineTo(p.x + 6, p.y - 6); g.lineTo(p.x, p.y + 2); g.closePath(); g.fillStyle = css; g.strokeStyle = 'rgba(15,17,12,.7)'; g.lineWidth = 2; g.stroke(); g.fill(); g.globalAlpha = 1
       }
-      if (!fly || d) for (const q of w.soldiers) if (q !== me && q.team === me.team && q.alive) { const l = dist(q.pos, cp); if (l < 400) tag(q.pos, eyeH[q.stance] + 0.45, q.name, l) }
+      if (!fly || d) for (const q of w.soldiers) if (q !== me && q.team === me.team && q.alive && !(q.bike && (q.bike === me.bike || (q.bike.driver && q.bike.driver !== q)))) { // járművön csak a vezető neve látszik
+        const l = dist(q.pos, cp); if (l < 400) tag(q.pos, eyeH[q.stance] + 0.45, q.name, l) }
       if (!fly && this.deep()) for (const q of w.soldiers) if (this.radio(q)) tag(q.pos, eyeH[q.stance] + 0.45, q.name + (q.role === 'op' ? ' (drónkezelő)' : ''), dist(q.pos, cp), TEAM[q.team].css)
       if (!fly) for (const q of w.drones) if (!q.falling && q.team === me.team) { const l = dist(q.pos, cp); if (l < 200) tag(q.pos, 0.6, 'Saját drón', l) }
       if (!d) for (const f of w.flags) {
@@ -189,8 +194,8 @@ export class Hud {
       const o = eye(me), v3d = dirOf(me.yaw, me.pitch); let near = w.terrain.ray(o, v3d, 160).t, aimed: Soldier | null = null
       for (const q of w.soldiers) if (q !== me && q.alive) { const h = hitBody(o, v3d, q, 0.12); if (h && h.t < near) { near = h.t; aimed = q } }
       const foe = aimed && aimed.team !== me.team, aimCss = aimed ? TEAM[aimed.team].css : 'rgba(255,250,235,.9)'
-      if (aimed) { font(18); out(foe ? 'Ellenség' : `Társ: ${aimed.name}`, W / 2, H / 2 + 52, aimCss) }
-      const gunUp = me.weapon === 2 || me.weapon === 3, rides = me.bike?.driver === me
+      if (aimed && !(me.bike && aimed.bike === me.bike)) { font(18); out(foe ? 'Ellenség' : `Társ: ${aimed.name}`, W / 2, H / 2 + 52, aimCss) }
+      const gunUp = me.weapon === 2 || me.weapon === 3, rides = !armed(me) || (!!me.bike && view3)
       if (me.cook) this.arc(proj, W, H)
       const r = 5 + (1 + me.bloom) * [7, 5, 3][me.stance] + me.speed * 2.5
       if (rides) { /* vezetés közben nincs célzás */ }
@@ -254,11 +259,11 @@ export class Hud {
     }
     if ($('alert').textContent !== a) $('alert').textContent = a
     $('alert').style.color = c
-    const f = me.alive && !fly ? w.flags.find(q => dist2(q.pos, me.pos) < C.flagRadius && w.canUse(me, q)) : null
+    const f = me.alive && !fly && !me.bike ? w.flags.find(q => dist2(q.pos, me.pos) < C.flagRadius && w.canUse(me, q)) : null
     const mk = me.alive && !fly && !f && me.ground ? (me.bike ?? w.bikes.near(me)) : null
-    $('use').hidden = !f && !mk; $('useB').parentElement!.hidden = !f
-    if (mk) $('useT').textContent = me.bike ? `${Math.round(Math.abs(mk.speed) * 3.6)} km/h · ${mk.driver === me ? 'W A S D: vezetés' : mk.driver ? `${mk.driver.name} vezet` : 'nincs sofőr'} · E: ${Math.abs(mk.speed) < 4 ? 'leszállás' : 'leugrás'}` : `E: ${mk.driver ? `felülsz ${mk.driver.name} mögé` : 'motorra szállás'}`
-    if (f) { $('useT').textContent = me.useFlag >= 0 ? (f.up ? 'Zászló levétele…' : 'Zászló kitűzése…') : `Tartsd nyomva az E gombot: ${f.up ? 'zászló levétele' : 'zászló kitűzése'}`; $('useB').style.width = (me.use / C.flagTime) * 100 + '%' }
+    $('use').hidden = !f && !mk; $('useB').parentElement!.hidden = !f; $('use').classList.toggle('ride', !!me.bike)
+    if (mk) $('useT').textContent = me.bike ? `${Math.round(Math.abs(mk.speed) * 3.6)} km/h · ${mk.driver === me ? 'W A S D: vezetés' : mk.driver ? `${mk.driver.name} vezet` : 'nincs sofőr'} · E: ${Math.abs(mk.speed) < 4 ? 'leszállás' : 'leugrás'} · V: ${view3 ? 'belső' : 'külső'} nézet` : `E: ${mk.truck ? { driver: 'beszállás a volánhoz', rider: 'beszállás az anyósülésre', bed: 'felmászás a platóra' }[w.bikes.which(mk, me)] : mk.driver ? `felülsz ${mk.driver.name} mögé` : 'motorra szállás'}`
+    if (f) { $('useT').textContent = me.useFlag >= 0 ? (f.up ? 'Zászló levétele…' : 'Zászló kitűzése…') : `Tartsd nyomva az E gombot: ${f.up ? 'zászló levétele' : 'zászló kitűzése'}`; $('useB').style.width = (me.use / w.need(f)) * 100 + '%' }
     $('dead').hidden = me.alive
     if (!me.alive) {
       $('dT').textContent = this.killer || 'Elestél'; $('dS').textContent = `Újraéledés ${Math.max(0, Math.ceil(me.respawn))} mp múlva. Válassz szerepet:`

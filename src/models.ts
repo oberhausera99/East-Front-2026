@@ -128,7 +128,7 @@ export function soldierRig(team: Team, op: boolean): Rig {
   return { root, body, legL, legR, torso, gun, pad, fall: 0 }
 }
 
-export type BikeRig = { root: THREE.Group; lean: THREE.Group; fork: THREE.Group; wheels: THREE.Object3D[]; body: THREE.Mesh; burnt: boolean }
+export type BikeRig = { root: THREE.Group; lean: THREE.Group; fork: THREE.Group; wheels: THREE.Object3D[]; body: THREE.Mesh; burnt: boolean; steer?: THREE.Object3D[] }
 const wheelGeo = (c: number) => merge([part(new THREE.TorusGeometry(0.29, 0.055, 8, 24).rotateY(Math.PI / 2), 0x17191c, 0, 0, 0, 0, 0, 0, true), part(new THREE.TorusGeometry(0.235, 0.012, 5, 22).rotateY(Math.PI / 2), c, 0, 0, 0, 0, 0, 0, true), cyl(0.05, 0.05, 0.13, 10, c, 0, 0, 0, 0, Math.PI / 2),
   ...Array.from({ length: 9 }, (_, i) => cyl(0.004, 0.004, 0.47, 4, c, 0, 0, 0, i * Math.PI / 9)), ...Array.from({ length: 16 }, (_, i) => { const a = i * Math.PI / 8; return box(0.1, 0.025, 0.045, 0x17191c, 0, Math.sin(a) * 0.338, Math.cos(a) * 0.338, -a + Math.PI / 2) })])
 /** Terepmotor; a két kerék érintkezési pontja között van az origó, -z felé néz. burnt: kiégett roncs. */
@@ -152,6 +152,30 @@ export function bikeRig(burnt = false): BikeRig {
   const w1 = mesh('bikeW', () => wheelGeo(Q)), w2 = mesh('bikeW', () => wheelGeo(Q)); w1.position.set(0, -0.33, -0.31); fork.add(w1); w2.position.set(0, 0.34, 0.68)
   lean.add(body, fork, w2)
   return { root, lean, fork, wheels: [w1, w2], body, burnt }
+}
+
+/** Platós kisteherautó; origó a talajon, középen, -z felé néz. A plató padlója 0,98 m magasan van. */
+export function truckRig(burnt = false): BikeRig {
+  const root = new THREE.Group(), lean = new THREE.Group(), fork = new THREE.Group(); root.add(lean)
+  const P = burnt ? 0x2b2421 : 0x5d6646, D = burnt ? 0x211b18 : 0x474e36, M = burnt ? 0x332822 : 0x2b2d2f, W = burnt ? 0x1c1715 : 0x7a6a50, Q = burnt ? 0x241d1a : 0x8d8f88
+  const mesh = (k: string, f: () => THREE.BufferGeometry) => { const m = new THREE.Mesh(memo(k + burnt, f), mat); m.castShadow = m.receiveShadow = true; return m }
+  const two = (f: (s: number) => THREE.BufferGeometry[]) => [...f(1), ...f(-1)]
+  const body = mesh('truck', () => merge([
+    ...two(s => [box(0.12, 0.16, 4.7, M, s * 0.42, 0.56, 0.05)]), box(1.5, 0.1, 0.12, M, 0, 0.36, -1.5), box(1.5, 0.1, 0.12, M, 0, 0.36, 1.55), // alváz, tengelyek
+    bev(1.5, 0.42, 1.25, P, 0, 0.98, -1.78), bev(1.36, 0.06, 1.1, D, 0, 1.2, -1.78), box(1.25, 0.34, 0.05, M, 0, 0.95, -2.42), ...[-0.4, -0.2, 0, 0.2, 0.4].map(x => box(0.03, 0.32, 0.03, Q, x, 0.95, -2.45)), box(1.95, 0.16, 0.12, M, 0, 0.6, -2.5), // motorháztető, hűtőrács, lökhárító
+    ...two(s => [cyl(0.1, 0.1, 0.05, 14, burnt ? 0x141110 : 0xdfe2dc, s * 0.6, 1.0, -2.44, Math.PI / 2), bev(0.36, 0.1, 1.0, D, s * 0.84, 0.98, -1.5), box(0.05, 0.12, 0.7, D, s * 0.99, 0.9, -1.5)]),
+    box(1.7, 0.08, 1.35, D, 0, 0.62, -0.45), box(1.7, 1.0, 0.05, P, 0, 1.12, 0.24), box(1.7, 0.4, 0.05, P, 0, 0.92, -1.12), box(1.78, 0.06, 1.42, P, 0, 2.08, -0.45), box(1.7, 0.1, 0.05, P, 0, 2.0, 0.24), // fülke
+    ...two(s => [box(0.05, 0.62, 1.32, P, s * 0.86, 0.93, -0.45), box(0.05, 0.86, 0.06, P, s * 0.85, 1.65, 0.22), limb([s * 0.84, 1.22, -1.12], [s * 0.82, 2.06, -0.98], 0.03, 0.03, P, 6), box(0.03, 0.03, 0.14, Q, s * 0.9, 1.12, -0.05), box(0.05, 0.2, 0.13, M, s * 1.02, 1.42, -1.0), box(0.16, 0.02, 0.02, M, s * 0.93, 1.42, -1.0), bev(0.62, 0.14, 0.52, M, s * 0.42, 0.78, -0.22), bev(0.62, 0.62, 0.12, M, s * 0.42, 1.12, 0.1, -0.12)]),
+    box(1.6, 0.16, 0.2, M, 0, 1.22, -0.98), // műszerfal
+    box(1.96, 0.06, 2.3, W, 0, 0.95, 1.42), ...[-0.72, -0.36, 0, 0.36, 0.72].map(x => box(0.02, 0.012, 2.26, D, x, 0.985, 1.42)), ...two(s => [box(0.05, 0.38, 2.3, P, s * 0.96, 1.15, 1.42), box(0.07, 0.05, 2.32, D, s * 0.96, 1.36, 1.42), box(0.2, 0.05, 0.8, D, s * 0.88, 0.84, 1.55)]), box(1.92, 0.38, 0.05, P, 0, 1.15, 0.3), box(1.92, 0.38, 0.05, P, 0, 1.15, 2.55), // plató
+    ...two(s => [limb([s * 0.9, 1.3, 0.34], [s * 0.9, 1.98, 0.34], 0.028, 0.028, M, 7), box(0.12, 0.08, 0.02, 0x7a2018, s * 0.8, 0.8, 2.58)]), limb([-0.9, 1.98, 0.34], [0.9, 1.98, 0.34], 0.028, 0.028, M, 7), box(1.9, 0.12, 0.1, M, 0, 0.62, 2.5)]))
+  const glass = mesh('truckG', () => merge([...two(s => [limb([s * 0.6, 1.24, -1.08], [s * 0.25, 1.32, -1.1], 0.008, 0.008, 0x15171a, 4)]), box(0.5, 0.36, 0.02, M, 0.55, 0.0, 2.6)].slice(0, 2)))
+  const sw = mesh('truckS', () => part(new THREE.TorusGeometry(0.19, 0.018, 8, 22), 0x17191c, 0, 0, 0, 0, 0, 0, true)); fork.position.set(-0.42, 1.27, -0.76); fork.rotation.x = -0.9; fork.add(sw)
+  const wheel = () => mesh('truckW', () => merge([part(new THREE.TorusGeometry(0.3, 0.115, 10, 24).rotateY(Math.PI / 2).scale(1.05, 1, 1), 0x17191c, 0, 0, 0, 0, 0, 0, true), cyl(0.21, 0.21, 0.16, 16, D, 0, 0, 0, 0, Math.PI / 2), cyl(0.07, 0.07, 0.2, 10, Q, 0, 0, 0, 0, Math.PI / 2), ...Array.from({ length: 5 }, (_, i) => box(0.18, 0.05, 0.05, M, 0, Math.sin(i * 1.257) * 0.13, Math.cos(i * 1.257) * 0.13))]))
+  const wheels: THREE.Object3D[] = [], steer: THREE.Object3D[] = []
+  for (const [x, z] of [[-0.84, -1.5], [0.84, -1.5], [-0.84, 1.55], [0.84, 1.55]]) { const g = new THREE.Group(), q = wheel(); g.position.set(x, 0.4, z); g.add(q); lean.add(g); wheels.push(q); if (z < 0) steer.push(g) }
+  lean.add(body, glass, fork)
+  return { root, lean, fork, wheels, body, burnt, steer }
 }
 
 export type DroneRig = { root: THREE.Group; tilt: THREE.Group; props: THREE.Object3D[] }
