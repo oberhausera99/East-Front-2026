@@ -280,9 +280,11 @@ export class Hud {
     if (a > 0.3) for (let i = 0; i < 4; i++) { g.fillStyle = 'rgba(230,230,220,.5)'; g.fillRect(0, Math.random() * H, W, Math.random() * 14) }
     g.restore()
   }
+  /** Eredménytábla; meccs közben a halottak szürkék, és látszik, mikor élednek újra. */
   table() {
+    const live = this.w.winner === null
     const rows = [...this.w.soldiers].sort((a, b) => b.kills + b.flags * 3 - a.kills - a.flags * 3)
-    return ([this.me.team, 1 - this.me.team] as Team[]).map(t => `<table><thead><tr><th style="color:${TEAM[t].css};font-weight:700">${TEAM[t].name}</th><th>Kiiktatás</th><th>Drón</th><th>Zászló</th><th>Halál</th></tr></thead><tbody>` +
-      rows.filter(s => s.team === t).map(s => `<tr class="${s === this.me ? 'me' : ''}"><td>${s.name}${s.role === 'op' ? ' (drónos)' : ''}</td><td>${s.kills}</td><td>${s.droneKills}</td><td>${s.flags}</td><td>${s.deaths}</td></tr>`).join('') + '</tbody></table>').join('')
+    return ([this.me.team, 1 - this.me.team] as Team[]).map(t => `<table><thead><tr><th style="color:${TEAM[t].css};font-weight:700">${TEAM[t].name}</th><th>Kiiktatás</th><th>Drón</th><th>Zászló</th><th>Halál</th>${live ? '<th>Újraéled</th>' : ''}</tr></thead><tbody>` +
+      rows.filter(s => s.team === t).map(s => `<tr class="${s === this.me ? 'me' : ''}${live && !s.alive ? ' dead' : ''}"><td>${s.name}${(s.alive ? s.role : s.nextRole) === 'op' ? ' (drónos)' : ''}</td><td>${s.kills}</td><td>${s.droneKills}</td><td>${s.flags}</td><td>${s.deaths}</td>${live ? `<td>${s.alive ? '' : Math.max(1, Math.ceil(s.respawn)) + ' mp'}</td>` : ''}</tr>`).join('') + '</tbody></table>').join('')
   }
 }

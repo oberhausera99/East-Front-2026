@@ -36,7 +36,7 @@ export const C = {
   battery: 110, droneReload: 0, botDroneWait: 15,   // új drón azonnal építhető; a botok ennyit várnak
   goggles: 0.6,
   landSpeed: 6.5, motion: 45,        // ennél lassabban leszállva nem robban; ilyen közel jelzi a mozgást a földről
-  signalFade: 60, signalLost: 220,   // ennyivel a frontvonalon túl gyengül / szakad meg a jel
+  signalFade: 200, signalLost: 420,   // ennyivel a frontvonalon túl gyengül / szakad meg a jel
   blast: 16, blastKill: 5,          // repeszhatás: eddig sebez / eddig biztosan halálos (fedezék nélkül)
   airSense: 0.95,    // milyen gyorsan veszi észre a drón a katonát
   airView: 135, groundView: 150,     // észlelési távolságok

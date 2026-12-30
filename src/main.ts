@@ -114,7 +114,7 @@ $('map').addEventListener('pointerdown', () => toggleMap(false))
 $('dead').addEventListener('pointerdown', e => { e.stopPropagation(); const r = (e.target as HTMLElement).closest<HTMLElement>('button')?.dataset.r; if (r && me && !me.alive) world.setRole(me, r as Role) })
 
 // ---- fő ciklus ----
-let last = performance.now(), slow = 0, scoreShown = false
+let last = performance.now(), slow = 0, scoreShown = false, tableHtml = ''
 const cmds = new Map<number, Cmd>()
 function frame(now: number) {
   requestAnimationFrame(frame)
@@ -154,7 +154,8 @@ function frame(now: number) {
       sound.update(world, me, ear, yaw); hud.update(dt, view.cam)
       if (mapOpen) hud.bigMap()
       const tab = input.keys.has('Tab')
-      if (tab !== scoreShown) { scoreShown = tab; if (tab) { $('map').hidden = true; $('alert').textContent = '' } $('modal').hidden = !tab; $('mT').textContent = 'Állás'; $('mS').textContent = ''; $('mB').innerHTML = hud.table(); document.querySelector<HTMLElement>('.btns')!.hidden = tab }
+      if (tab !== scoreShown) { scoreShown = tab; if (tab) { $('map').hidden = true; $('alert').textContent = '' } $('modal').hidden = !tab; $('mT').textContent = 'Állás'; $('mS').textContent = ''; $('mB').innerHTML = hud.table(); document.querySelector<HTMLElement>('.btns')!.hidden = tab; tableHtml = '' }
+      if (tab && world.winner === null) { const t = hud.table(); if (t !== tableHtml) $('mB').innerHTML = tableHtml = t } // élő visszaszámlálás
       if (world.winner !== null) {
         const v = world.winner, s = world.score(); state = 'end'; scoreShown = false; document.querySelector<HTMLElement>('.btns')!.hidden = false
         modal(v === -1 ? 'Döntetlen' : v === me.team ? 'Győzelem' : 'Vereség', v === -1 ? `Az idő lejárt, az állás ${s[0]}–${s[1]}.` : `${TEAM[v].name} csapat: ${s[v]} zászló, ellenfél: ${s[1 - v]}.${s[v] === C.flags ? '' : ' Az idő lejárt.'}`, 'Új meccs')
