@@ -192,7 +192,7 @@ export class Brain {
       // a közeli drónkezelő értékes célpont
       this.prey = null
       if (inside) for (const q of w.soldiers) if (q.team !== s.team && q.alive && q.role === 'op' && dist2(q.pos, s.pos) < 45 && (s.id + Math.floor(w.time / 40)) % 2) this.prey = q
-      const own = w.flags.filter(f => f.home === s.team && f.up), foe = w.flags.filter(f => f.home !== s.team && !f.up)
+      const own = w.flags.filter(f => f.home === s.team && f.up && !w.late), foe = w.flags.filter(f => f.home !== s.team && !f.up)
       if (this.defend && !own.length) this.defend = false
       const list = (s.role === 'op' || this.defend) && own.length ? own : foe
       let best: Flag | null = null, bd = 1e9
@@ -296,7 +296,7 @@ export class Brain {
       let to: V3 | null = null, bd = 260
       {
         // ellenséges zászló a saját területen: a három legközelebbi leszedi
-        for (const f of w.flags) if (f.home === s.team && f.up) { const d = dist2(f.pos, s.pos); if (d < bd && w.soldiers.filter(q => q !== s && q.alive && q.team === s.team && q.role === 'inf' && dist2(q.pos, f.pos) < d).length < 3) { bd = d; to = f.pos; this.goal = f } }
+        for (const f of w.flags) if (f.home === s.team && f.up && !w.late) { const d = dist2(f.pos, s.pos); if (d < bd && w.soldiers.filter(q => q !== s && q.alive && q.team === s.team && q.role === 'inf' && dist2(q.pos, f.pos) < d).length < C.strip) { bd = d; to = f.pos; this.goal = f } }
         if (!to) this.goal = null
         // betörő, akit a csapat az imént látott, vagy aki épp zászlót tűz ki
         if (!to) for (const q of w.soldiers) if (q.team !== s.team && q.alive && q.pos.z * sd > 0) {
@@ -378,7 +378,7 @@ export class Brain {
       if (d < loud || (d < 60 && w.time - q.firedAt < 0.4)) threat = q
     }
     if (threat && w.rand() < dt * 2.2 * sk) { this.alarm = 4; this.alarmAt = { ...threat.pos }; this.wait = 5 }
-    const own = w.flags.filter(f => f.home === s.team && f.up)
+    const own = w.flags.filter(f => f.home === s.team && f.up && !w.late)
     const ops = w.soldiers.filter(q => q.team === s.team && q.role === 'op' && q.alive && !q.human)
     const near = own.length >= 2 ? own.map(f => ops.reduce((a, b) => (dist2(a.pos, f.pos) < dist2(b.pos, f.pos) ? a : b))) : []
     const fix = near[0] === s
@@ -399,7 +399,7 @@ export class Brain {
     this.goal = null; this.route = []
     c.stance = 1
     this.turn(this.t * 0.7, 0, dt, 2)
-    if (s.droneCd <= 0 && this.wait <= 0) { c.drone = true; this.landing = this.rested = false; this.hunt = -1; this.patrol = null; this.wait = C.botDroneWait + w.rand() * 6 }
+    if (s.droneCd <= 0 && this.wait <= 0) { c.drone = true; this.landing = this.rested = false; this.hunt = -1; this.patrol = null; this.wait = 0.5 + w.rand() * 1.5 } // emberi reakcióidő
     return true
   }
 

@@ -117,6 +117,7 @@ export class Hud {
     const src = me.drone ?? me, yaw = src.yaw + (s < 0 ? Math.PI : 0)
     g.save(); g.translate(X(src.pos), Y(src.pos)); g.rotate(-yaw); g.fillStyle = '#ffe9a8'; g.strokeStyle = '#14160f'; g.lineWidth = u; g.beginPath(); g.moveTo(0, -9 * u); g.lineTo(6 * u, 7 * u); g.lineTo(0, 3 * u); g.lineTo(-6 * u, 7 * u); g.closePath(); g.fill(); g.stroke(); g.restore()
   }
+  private late = false; private over = false
   /** Honnan szólnak az ellenséges lövések: ív a minimap szélén, közelről hozzávetőleges folt is. */
   private drawShots(g: CanvasRenderingContext2D, S: number, cx: number, cz: number, k: number) {
     const s = side(this.me.team)
@@ -208,10 +209,13 @@ export class Hud {
     if (low > 0) { const q = g.createRadialGradient(W / 2, H / 2, H * 0.3, W / 2, H / 2, H * 0.85); q.addColorStop(0, 'rgba(120,20,10,0)'); q.addColorStop(1, `rgba(120,20,10,${low * 0.75})`); g.fillStyle = q; g.fillRect(0, 0, W, H) }
 
     // ---- szöveges rész ----
-    const sc = w.score(), t = Math.max(0, C.matchTime - w.time); $('clock').textContent = `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`
+    const sc = w.score(), over = w.time > C.matchTime, t = Math.abs(C.matchTime - w.time); $('clock').textContent = `${over ? '+' : ''}${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`
     const ph = w.day.k > 0.5 ? w.day.j : w.day.i; const wet = w.day.rain > 0.15 ? 'eső' : w.day.fog > 0.15 ? 'köd' : ''
-    $('phase').textContent = DAY[ph].name + (wet ? `, ${wet}` : '')
-    const fr = Math.round(w.front[me.team] / 10) * 10, lag = Math.round(fr < 0 ? w.wait(me.team, me.nextRole, true) : w.wait((1 - me.team) as Team, 'inf')), at = Math.abs(fr) < 20 ? 'Kiegyenlített front' : fr > 0 ? `Front és éledés: +${fr} m · ellenséges utánpótlás ${lag} mp` : `Front: −${-fr} m · újraéledésed ${lag} mp`
+    $('phase').textContent = (w.late ? (over ? 'Hosszabbítás · ' : 'Végjáték · ') : '') + DAY[ph].name + (wet ? `, ${wet}` : '')
+    if (w.late && !this.late) this.say('Végjáték! A kitűzött zászlót már nem lehet levenni', 6)
+    if (over && !this.over) this.say('Hosszabbítás: a harmadik zászlóig megy a meccs', 6)
+    this.late = w.late; this.over = over
+    const fr = Math.round(w.front[me.team] / 10) * 10, lag = Math.round(fr < 0 ? w.wait(me.team, me.nextRole) : w.wait((1 - me.team) as Team, 'inf')), at = Math.abs(fr) < 20 ? 'Kiegyenlített front' : fr > 0 ? `Front és éledés: +${fr} m · ellenséges utánpótlás ${lag} mp` : `Front: −${-fr} m · újraéledésed ${lag} mp`
     if ($('att').textContent !== at) $('att').textContent = at; $('att').style.color = Math.abs(fr) < 20 ? '' : TEAM[fr > 0 ? me.team : 1 - me.team].css
     if (wet !== this.wet) { if (wet) this.say(wet === 'eső' ? 'Eleredt az eső: a drónok rosszabbul látnak' : 'Leszállt a köd: a drónok rosszabbul látnak', 4); else this.say(this.wet === 'eső' ? 'Elállt az eső' : 'Felszállt a köd', 3); this.wet = wet }
     if (ph !== this.phase) { this.phase = ph; if (ph === 4) this.say('Beesteledett: nehezebb észrevenni, a hőkamera is gyenge', 4); if (ph === 0) this.say('Megvirradt', 3) }

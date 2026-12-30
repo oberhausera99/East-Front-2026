@@ -158,7 +158,7 @@ function frame(now: number) {
       if (tab && world.winner === null) { const t = hud.table(); if (t !== tableHtml) $('mB').innerHTML = tableHtml = t } // élő visszaszámlálás
       if (world.winner !== null) {
         const v = world.winner, s = world.score(); state = 'end'; scoreShown = false; document.querySelector<HTMLElement>('.btns')!.hidden = false
-        modal(v === -1 ? 'Döntetlen' : v === me.team ? 'Győzelem' : 'Vereség', v === -1 ? `Az idő lejárt, az állás ${s[0]}–${s[1]}.` : `${TEAM[v].name} csapat: ${s[v]} zászló, ellenfél: ${s[1 - v]}.${s[v] === C.flags ? '' : ' Az idő lejárt.'}`, 'Új meccs')
+        modal(v === -1 ? 'Döntetlen' : v === me.team ? 'Győzelem' : 'Vereség', v === -1 ? `Az idő lejárt, az állás ${s[0]}–${s[1]}.` : `${TEAM[v].name} csapat: ${s[v]} zászló, ellenfél: ${s[1 - v]}.${s[v] === C.flags ? '' : s[v] === s[1 - v] ? ' Az idő lejárt, a front állása döntött.' : ' Az idő lejárt.'}`, 'Új meccs')
         sound.pause(true)
       }
     }

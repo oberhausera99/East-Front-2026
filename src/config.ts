@@ -5,8 +5,8 @@ export const C = {
   safe: 250,         // a biztonsági zóna mélysége
   teamSize: 16,
   operators: 4,      // ennyi drónkezelő csapatonként
-  matchTime: 20 * 60,
-  flagTime: 5,
+  matchTime: 20 * 60, endgame: 12 * 60, overtime: 20 * 60,   // endgame: végjáték, innentől a kitűzött zászló nem vehető le; lejárt idő után hosszabbítás a harmadik zászlóig, legfeljebb overtime
+  flagTime: 5, flagDown: 30,   // kitűzés ideje / leszedésé teljesen visszaszorítva (kiegyenlített frontnál az is flagTime)
   flagRadius: 3,
   flags: 3,          // zászlóhelyek száma egy-egy hátországban
 
@@ -20,20 +20,21 @@ export const C = {
 
   hp: 100, regenDelay: 8, regen: 12,
   // A közös frontvonalat a beszivárgók tolják: (bejutott támadók - náluk bent lévők) * frontStep méter, legfeljebb frontMax.
-  frontStep: 110, frontMax: 500, frontRate: 0.08, radioFade: 6,   // radioFade: a front visszahúzódásakor ennyi m/s-mal csökken a drónok hatótávja
+  frontStep: 110, frontMax: 600, frontRate: 0.08, radioFade: 6,   // radioFade: a front visszahúzódásakor ennyi m/s-mal csökken a drónok hatótávja
   plant: 40,                         // ennyire kell áttolni a frontot, hogy zászlót lehessen kitűzni
   guardBack: 0.8, guardEven: 0.3,    // ennyi botot rendelnek védekezni betörőnként visszaszorítva / máskor
-  wave: 4, gather: 90,               // ennyi bot gyűlik össze a roham előtt, ennyire az ellenséges hátországtól
+  wave: 3, gather: 90,               // ennyi bot gyűlik össze a roham előtt, ennyire az ellenséges hátországtól
+  guardMax: 12, strip: 3,            // legfeljebb ennyi védő / ennyi megy leszedni egy zászlót
   guards: 1,                         // ennyi védő áll közvetlenül a zászlóknál
   switchTime: 3,                     // újraéledés szerepváltás után gyalogosként (kezelőként ilyenkor is respawnOp)
-  respawnInf: 6, respawnOp: 25, lagInf: 150, lagOp: 25, lagYou: 30,   // lag: teljesen visszaszorítva ennyivel lassabb az újraéledés (lagYou: a játékosnak legfeljebb ennyivel)
+  respawnInf: 6, respawnOp: 25, respawnMax: 60,   // újraéledés kiegyenlített frontnál; teljesen visszaszorítva mindenkinek respawnMax, közte arányosan
    spawnShield: 3,
 
   recoil: [0.0085, 0.0034, 0.0019],              // felrúgás állva / guggolva / hasalva, radián lövésenként
   spread: [0.024, 0.0105, 0.006],               // szórás állva / guggolva / hasalva
 
   droneSpeed: 27, droneTurbo: 38, droneAccel: 2.4, droneHp: 75, droneRadius: 0.36,   // kicsi célpont; a géppuska pontosan 3 találattal szedi le
-  battery: 110, droneReload: 0, botDroneWait: 15,   // új drón azonnal építhető; a botok ennyit várnak
+  battery: 110, droneReload: 0,   // új drón azonnal építhető
   goggles: 0.6,
   landSpeed: 6.5, motion: 45,        // ennél lassabban leszállva nem robban; ilyen közel jelzi a mozgást a földről
   signalFade: 200, signalLost: 420,   // ennyivel a frontvonalon túl gyengül / szakad meg a jel

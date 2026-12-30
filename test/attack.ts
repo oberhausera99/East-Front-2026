@@ -11,6 +11,10 @@ import { C, side } from '../src/config.ts'
   run(1); assert.equal(w.att, -1); assert(!plant(b1, red, 1) && w.front[0] < C.plant); b1.alive = false; run(30)
   put(b1, 0, 300); run(40); const f1 = w.front[0]; put(b2, 30, 300); run(40); const f2 = w.front[0]; assert(f1 > 50 && f2 > f1 + 40 && w.front[1] === -f2, `több beszivárgó jobban tolja: ${f1} ${f2}`)
   const slow = w.wait(1, 'inf'); assert(slow > C.respawnInf + 5 && w.wait(0, 'inf') === C.respawnInf && w.wait(1, 'op') > C.respawnOp, 'a visszaszorított fél lassabban éled')
+  { // teljesen visszaszorítva mindenkinek respawnMax, embernek és botnak egyforma
+    const keep = w.front; w.front = [C.frontMax, -C.frontMax]; for (const r of ['inf', 'op'] as const) assert.equal(w.wait(1, r), C.respawnMax)
+    const t = [true, false].map(h => { put(r2, 0, 700); r2.human = h; w.hurt(r2, 999, null, 'mg', { x: 0, y: 0, z: 0 }); return r2.respawn }); assert(t[0] === t[1] && t[0] === C.respawnMax, 'egyforma idő ' + t); r2.human = true; r2.respawn = 1e9; w.front = keep
+  }
   assert.equal(w.att, 0); put(r1, 0, 100); assert(!plant(r1, blue), 'a visszaszorított fél nem tűzhet zászlót'); r1.alive = false; assert(plant(b1, red), 'az előretörő igen')
   { // az előretolt fél hátországa a fronttal együtt mozog, a visszaszorítotté marad
     const base = w.base(0), op = (t: number) => w.soldiers.find(s => s.team === t && s.role === 'op')!, z = (s: Soldier) => s.pos.z * side(s.team), post = (s: Soldier) => T.posts.some(p => p.team === s.team && Math.hypot(p.x - s.pos.x, p.z - s.pos.z) < 6)
