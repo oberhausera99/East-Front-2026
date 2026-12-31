@@ -63,7 +63,7 @@ export class Hud {
       if (k) this.killLine(k, e.victim, e.how, e.head)
       if (k === me && e.victim !== me) { this.hitT = 0.4; this.hitKill = true; if (e.how === 'drone') this.say('Telitalálat', 2) }
       if (e.victim === me) this.killer = k ? (k === me ? 'Felrobbantottad magad' : `${k.name} ${BY[e.how]}${e.head ? ' (fejlövés)' : ''}`) : e.how === 'switch' ? 'Szerepváltás' : e.how === 'bike' ? 'Járműbaleset' : ''
-    } else if (e.t === 'down') { this.line(e.by === me ? 'Lelőttél egy drónt' : `${e.by.name} lelőtt egy drónt`, TEAM[e.by.team].css); if (e.by === me) this.say('Drón lelőve, vigyázz, ahol becsapódik!', 2); if (e.drone.owner === me) this.say('Lelőtték a drónodat', 2.5) }
+    } else if (e.t === 'down') { const x = e.how === 'blast'; this.line(e.by === me ? (x ? 'Felrobbantottál egy drónt' : 'Lelőttél egy drónt') : `${e.by.name} ${x ? 'felrobbantott' : 'lelőtt'} egy drónt`, TEAM[e.by.team].css); if (e.by === me) this.say(x ? 'Ellenséges drón felrobbantva' : 'Drón lelőve, vigyázz, ahol becsapódik!', 2); if (e.drone.owner === me) this.say(x ? 'Felrobbantották a drónodat' : 'Lelőtték a drónodat', 2.5) }
     else if (e.t === 'lost' && e.drone.owner === me) this.say(e.why === 'battery' ? 'Lemerült a drón' : 'Megszakadt a jel', 2.5)
     else if (e.t === 'border') { if (e.who === me) this.say('Drónkezelőként itt le kell szállnod: vége a hátországnak', 2.5) }
     else if (e.t === 'boom' && me.mode === 'foot' && me.role === 'op' && me.alive) { /* a drónvesztést az üzenet a cd-ből mutatja */ }
@@ -182,6 +182,11 @@ export class Hud {
     $('feed').hidden = !fly
     if (fly) {
       if (d) {
+        for (const q of w.drones) if (q.team !== me.team && !q.falling) { // közeli ellenséges drón: keret, robbantási távolságon belül piros
+          const l = dist(q.pos, d.pos); if (l > 90 || w.terrain.sight(d.pos, q.pos) <= 0) continue
+          const p = proj(q.pos, 0); if (!p) continue
+          const r = clamp(420 / l, 9, 60), hot = l < C.airKill; g.strokeStyle = hot ? '#ff5a3c' : '#ffd98a'; g.lineWidth = hot ? 3 : 1.5; g.strokeRect(p.x - r, p.y - r, r * 2, r * 2); font(14); out(hot ? 'Drón: robbants!' : `Drón ${Math.round(l)} m`, p.x, p.y + r + 16, hot ? '#ff7a5c' : '#ffd98a')
+        }
         for (const q of w.soldiers) if (q.team !== me.team && q.alive && w.time - d.seen[q.id] < 0.8) {
           const p = proj(q.pos, eyeH[q.stance] * 0.55), l = dist(q.pos, d.pos); if (!p) continue
           const r = clamp(900 / l, 11, 70); g.strokeStyle = '#ff5f3c'; g.lineWidth = 2.5; g.beginPath()

@@ -63,7 +63,7 @@ export type Ev =
   | { t: 'throw'; who: Soldier }
   | { t: 'bounce'; pos: V3 }
   | { t: 'land'; drone: Drone }
-  | { t: 'down'; by: Soldier; drone: Drone }
+  | { t: 'down'; by: Soldier; drone: Drone; how: 'shot' | 'blast' }
   | { t: 'lost'; drone: Drone; why: 'battery' | 'signal' }
   | { t: 'hit'; by: Soldier; at: V3; victim: Soldier | null }
   | { t: 'hurt'; victim: Soldier; from: V3 }
@@ -163,12 +163,14 @@ export class World {
   }
 
   /** Csapatváltás: az ember helyet cserél a másik csapat egyik botjával, így marad 16-16. A régi katonáját bot viszi tovább, ő az új csapatban éled. */
+  private owed = [0, 0] // aki holtan áll át, visszaváltva sem éled hamarabb a régi oldalon
   switchTeam(s: Soldier): Soldier {
+    if (!s.alive) this.owed[s.team] = Math.max(this.owed[s.team], this.time + s.respawn)
     const role = s.alive ? s.role : s.nextRole, l = this.soldiers.filter(q => q.team !== s.team && !q.human && q.nextRole === role)
     const q = l.find(q => !q.alive) ?? l.reduce((a, b) => (Math.abs(b.pos.z - side(b.team) * C.zone) < Math.abs(a.pos.z - side(a.team) * C.zone) ? b : a)) // lehetőleg épp halottat, különben a hátországához legközelebbit
     this.bikes.leave(q, 'dead')
     if (q.drone) this.plummet(q.drone)
-    q.alive = false; q.hp = 0; q.mode = 'foot'; q.useFlag = -1; q.use = 0; q.respawn = this.wait(q.team, role)
+    q.alive = false; q.hp = 0; q.mode = 'foot'; q.useFlag = -1; q.use = 0; q.respawn = Math.max(C.switchTime, this.owed[q.team] - this.time)
     this.defenders.delete(q.id)
     for (const k of ['human', 'name', 'kills', 'deaths', 'flags', 'droneKills'] as const) { const v = s[k]; (s[k] as unknown) = q[k]; (q[k] as unknown) = v }
     s.brain.reset(); q.brain.reset()
@@ -451,7 +453,7 @@ export class World {
     if (drone) {
       this.events.push({ t: 'hit', by: s, at: to, victim: null })
       drone.hp -= W.drone
-      if (drone.hp <= 0) { s.droneKills++; this.events.push({ t: 'down', by: s, drone }); this.drop(drone) }
+      if (drone.hp <= 0) { s.droneKills++; this.events.push({ t: 'down', by: s, drone, how: 'shot' }); this.drop(drone) }
     }
   }
 
@@ -599,6 +601,11 @@ export class World {
         const h = hitBody(d.pos, u, q, 0.35)
         if (h && h.t < go + 0.3) { crash = true; touch = false; break }
       }
+      // ütközés ellenséges drónnal: a két mozgás legközelebbi pontja számít, így nagy sebességnél sem mennek át egymáson
+      for (const o of this.drones) if (o !== d && o.alive && !o.falling && o.team !== d.team) {
+        const x = o.pos.x - d.pos.x, y = o.pos.y - d.pos.y, z = o.pos.z - d.pos.z, a = u.x * go - o.vel.x * dt, b = u.y * go - o.vel.y * dt, e = u.z * go - o.vel.z * dt, t = clamp((x * a + y * b + z * e) / Math.max(1e-6, a * a + b * b + e * e), 0, 1)
+        if (Math.hypot(x - a * t, y - b * t, z - e * t) < C.airHit) { crash = true; touch = false; break }
+      }
       d.pos.x += u.x * go; d.pos.y += u.y * go; d.pos.z += u.z * go
     }
     d.pos.x = clamp(d.pos.x, -C.halfW - 40, C.halfW + 40); d.pos.y = Math.min(d.pos.y, 130)
@@ -638,7 +645,9 @@ export class World {
     }
   }
   private explode(at: V3, by: Soldier, R: number, K: number, how: How, self: boolean) {
-    for (const d of this.drones) if (d.alive && !d.falling && d.team !== by.team && dist(d.pos, at) < K) { by.droneKills++; this.events.push({ t: 'down', by, drone: d }); this.drop(d) }
+    for (const d of this.drones) if (d.alive && !d.falling && d.team !== by.team && dist(d.pos, at) < (how === 'drone' ? C.airKill : K)) {
+      by.droneKills++; this.events.push({ t: 'down', by, drone: d, how: 'blast' }); if (how === 'drone') this.killDrone(d, true); else this.drop(d) // a drón robbanása a levegőben szétveti, nem hullik alá
+    }
     for (const s of this.soldiers) {
       if (!s.alive || (s.team === by.team && !(self && s === by))) continue
       const r = dist(mid(s), at)

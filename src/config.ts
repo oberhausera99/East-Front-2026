@@ -28,7 +28,7 @@ export const C = {
   wave: 3, gather: 90,               // ennyi bot gyűlik össze a roham előtt, ennyire az ellenséges hátországtól
   guardMax: 12, strip: 3,            // legfeljebb ennyi védő / ennyi megy leszedni egy zászlót
   guards: 1,                         // ennyi védő áll közvetlenül a zászlóknál
-  switchTime: 3,                     // újraéledés szerepváltás után gyalogosként (kezelőként ilyenkor is respawnOp)
+  switchTime: 3,                     // újraéledés szerepváltás után gyalogosként (kezelőként ilyenkor is respawnOp), csapatváltás után bármelyik szerepben
   respawnInf: 6, respawnOp: 25, respawnMax: 60,   // újraéledés kiegyenlített frontnál; teljesen visszaszorítva mindenkinek respawnMax, közte arányosan
    spawnShield: 3,
 
@@ -40,6 +40,7 @@ export const C = {
   goggles: 0.6,
   landSpeed: 6.5, motion: 45,        // ennél lassabban leszállva nem robban; ilyen közel jelzi a mozgást a földről
   signalFade: 200, signalLost: 420,   // ennyivel a frontvonalon túl gyengül / szakad meg a jel
+  airKill: 8, airHit: 1.2,          // drón drón ellen: a robbanás ekkora körben a levegőben is megsemmisíti az ellenségest / ennyire közel összeütköznek
   blast: 16, blastKill: 5,          // repeszhatás: eddig sebez / eddig biztosan halálos (fedezék nélkül)
   airSense: 0.95,    // milyen gyorsan veszi észre a drón a katonát
   airView: 135, groundView: 150,     // észlelési távolságok

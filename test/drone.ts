@@ -59,4 +59,12 @@ console.log('leszállás, pihenés, mozgásjelzés, felszállás rendben')
   const q = launch(); q.pos.y += 40; q.vel.x = 27; const x0 = q.pos.x; op.droneKey = false; cmds.set(op.id, { ...emptyCmd(), drone: true }); run(1); assert(q.falling && op.mode === 'foot' && !op.drone); let n = 1; while (q.alive && n < 200) { run(1); n++ }
   console.log(`ház és hátország rendben; magára hagyott drón 45 m-ről ${(n / 30).toFixed(1)} mp alatt, ${Math.abs(q.pos.x - x0).toFixed(0)} m sodródással csapódik be`); assert(n < 75); cmds.set(op.id, emptyCmd()) }
 console.log('új drón', (wait / 30).toFixed(1), 'mp múlva'); assert(wait === 0)
+{ // drón drón ellen: robbantással és ütközéssel is a levegőben semmisül meg; távolabbról és saját drónnal nem
+  const foe = w.soldiers.find(q => q.team !== op.team && q.role === 'op')!, mate = w.soldiers.find(q => q.team === op.team && q !== op && q.role === 'op')!
+  const two = (o: Soldier, gap: number, v: number) => { me.alive = false; for (const s of [op, o]) { s.alive = true; s.hp = 100; s.human = true; s.droneCd = 0 } cmds.set(o.id, { ...emptyCmd(), drone: !o.drone }); o.droneKey = false; const a = launch(); run(20); const b = o.drone!; assert(b); cmds.set(o.id, emptyCmd()); const y = T.height(spot.x, spot.z) + 40
+    Object.assign(a.pos, { x: spot.x, y, z: spot.z }); Object.assign(b.pos, { x: spot.x + gap, y, z: spot.z }); Object.assign(a.vel, { x: v, y: 0, z: 0 }); Object.assign(b.vel, { x: -v, y: 0, z: 0 }); w.events.length = 0; return [a, b] }
+  let [a, b] = two(foe, 7, 0); const k = op.droneKills; cmds.set(op.id, { ...emptyCmd(), fire: true }); run(1); assert(!a.alive && !b.alive && op.droneKills === k + 1 && !foe.drone && foe.mode === 'foot'); assert(w.events.some(e => e.t === 'down' && e.how === 'blast')); cmds.set(op.id, emptyCmd())
+  ;[a, b] = two(foe, 12, 0); w.detonate(a); assert(b.alive && !b.falling, 'távol'); w.detonate(b)
+  ;[a, b] = two(foe, 3, 28); run(4); assert(!a.alive && !b.alive, 'szemből ütközve'); [a, b] = two(mate, 3, 0); w.detonate(a); assert(b.alive && !b.falling, 'saját'); w.detonate(b)
+}
 console.log('rendben')

@@ -96,6 +96,7 @@ export class Brain {
   private stuckT = 0; private last: V3 = { x: 0, y: 0, z: 0 }; private side = 0; private sideT = 0
   private rethink = 0
   private alarm = 0; private alarmAt: V3 | null = null
+  private foe: Drone | null = null; private foeT = 0
   private hunt = -1; private patrol: V3 | null = null; private wait = 0
   defend = false
   /** A motor, amihez épp tart; ennyi ideig nem érdekli motor; mióta ül rajta. */
@@ -448,6 +449,18 @@ export class Brain {
       if (this.aimT < 0.7 / sk) return
       c.mz = L < 18 ? 0.75 : 1
       if (dist(d.pos, { x: t.pos.x, y: t.pos.y + 0.7, z: t.pos.z }) < 3.6) c.fire = true
+      return
+    }
+    // közeli ellenséges drón: rárepül és felrobbantja, de csak rövid ideig üldözi
+    this.foeT -= dt
+    if (this.foe && (!this.foe.alive || this.foe.falling || this.foeT < 0 || dist(this.foe.pos, d.pos) > 90)) { this.foe = null; this.foeT = 10 + w.rand() * 10 }
+    if (!this.foe && this.foeT <= 0 && !this.landing) {
+      this.foeT = 0.3
+      for (const q of w.drones) if (q.team !== d.team && !q.falling && !q.landed && dist(q.pos, d.pos) < 60 && Math.abs(angDiff(yawTo(d.pos, q.pos), d.yaw)) < 0.9 && T.sight(d.pos, q.pos) > 0 && w.rand() < 0.3 * sk) { this.foe = q; this.foeT = 5; break }
+    }
+    if (this.foe) {
+      const L = dist(this.foe.pos, d.pos), k = L / 40, q = { x: this.foe.pos.x + this.foe.vel.x * k, y: this.foe.pos.y + this.foe.vel.y * k, z: this.foe.pos.z + this.foe.vel.z * k }
+      this.turn(yawTo(d.pos, q), Math.atan2(q.y - d.pos.y, Math.hypot(q.x - d.pos.x, q.z - d.pos.z)), dt, 4 * sk); c.mz = 1; if (L < C.airKill * 0.75) c.fire = true
       return
     }
     // járőrözés a saját térfél fölött
