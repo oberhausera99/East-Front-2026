@@ -23,6 +23,9 @@ export const C = {
   hp: 100, regenDelay: 8, regen: 12,
   // A közös frontvonalat a beszivárgók tolják: (bejutott támadók - náluk bent lévők) * frontStep méter, legfeljebb frontMax.
   frontStep: 110, frontMax: 600, frontRate: 0.08, radioFade: 6,   // radioFade: a front visszahúzódásakor ennyi m/s-mal csökken a drónok hatótávja
+  // Ellentámadás: jár annak, akinél az ellenség zászlót tűzött ki, vagy akit hold ideig front méternél jobban visszaszorítottak. time: hossza; cool: szünet a következőig; count: ennyi jut egy csapatnak, hosszabbításban már nincs;
+  // kick: a front ennyivel lendül a javára; foe: a támadók utánpótlása közben ilyen lassú (túl messze kerültek a bázisuktól)
+  surge: { front: 300, hold: 40, time: 75, cool: 45, kick: 350, foe: 25, count: 3 },
   plant: 40,                         // ennyire kell áttolni a frontot, hogy zászlót lehessen kitűzni
   guardBack: 0.8, guardEven: 0.3,    // ennyi botot rendelnek védekezni betörőnként visszaszorítva / máskor
   wave: 3, gather: 90,               // ennyi bot gyűlik össze a roham előtt, ennyire az ellenséges hátországtól

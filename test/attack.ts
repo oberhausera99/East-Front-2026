@@ -26,7 +26,7 @@ import { C, side } from '../src/config.ts'
   }
   assert(plant(r2, red, w.need(w.flags[red]) + 1) === false, 'a védő leveheti az ellenség zászlaját')
   { // leszedés: kiegyenlített frontnál 5 mp, visszaszorítva egyre lassabb; végjátékban már nem megy; a végén a harmadik zászlóig megy a meccs
-    const f = w.flags[red], keep = w.front, up = f.up, t = w.time; f.up = true; w.front = [0, 0]; assert.equal(w.need(f), C.flagTime); w.front = [C.frontMax, -C.frontMax]; assert.equal(w.need(f), C.flagDown); assert(w.canUse(r2, f)); w.time = C.endgame; assert(!w.canUse(r2, f), 'végjáték'); w.front = keep; f.up = up; w.time = t
+    const f = w.flags[red], keep = w.front, up = f.up, t = w.time; f.up = true; w.front = [0, 0]; assert.equal(w.need(f), C.flagTime); w.front = [C.frontMax, -C.frontMax]; w.surge = [-999, -999]; assert.equal(w.need(f), C.flagDown); assert(w.canUse(r2, f)); w.time = C.endgame; assert(!w.canUse(r2, f), 'végjáték'); w.front = keep; f.up = up; w.time = t
     const q = new World(5); for (const s of q.soldiers) { s.human = true; s.alive = false; s.respawn = 1e9 } q.time = C.matchTime; q.step(1 / 30, new Map()); assert(q.winner === null, 'hosszabbítás'); for (const g of q.flags) if (g.home === 0) g.up = true; q.step(1 / 30, new Map()); assert.equal(q.winner, 1)
     const h = new World(6), me = h.soldiers.find(s => s.team === 0 && s.role === 'inf')!, e = h.soldiers.find(s => s.team === 1 && s.role === 'inf')!; for (const s of h.soldiers) { s.human = true; if (s !== me && s !== e) { s.alive = false; s.respawn = 1e9 } } const look = T.isFree(0, 60, 3) ? 60 : 80; Object.assign(me.pos, { x: 0, z: look, y: h.terrain.height(0, look) }); Object.assign(e.pos, { x: 0, z: look + 6, y: h.terrain.height(0, look + 6) }); e.shield = 0; for (let i = 0; i < 90; i++) h.step(1 / 30, new Map([[me.id, { ...emptyCmd(), yaw: Math.PI }]])); assert(h.time - me.seen[e.id] < 1, 'a játékos is jelzi a társainak, akit lát')
   }
@@ -38,5 +38,13 @@ import { C, side } from '../src/config.ts'
   assert(a.alive && a.pos.x === pos.x && !b.alive && b.respawn === C.switchTime && n(0) === 16 && n(1) === 16 && ops(0) === o[0] && ops(1) === o[1]); for (let i = 0; i < 300; i++) q.step(1 / 30, new Map()); assert(a.speed > 0 || Math.hypot(a.pos.x - pos.x, a.pos.z - pos.z) > 1 || !a.alive, 'a bot viszi tovább'); assert(!b.alive && b.respawn < 0)
   q.spawn(b); assert(b.alive && b.pos.z > 0, 'az új oldalon éled'); q.switchRole(b, 'op'); const c = q.switchTeam(b); assert(c.team === 0 && c.nextRole === 'op' && c.human && c.respawn === C.switchTime && q.soldiers.filter(s => s.human).length === 1)
   c.respawn = 40; const e = q.switchTeam(c); assert(Math.abs(e.respawn - 25) < 1e-6, 'a szerepváltás utáni várakozás is megmarad'); const g = q.switchTeam(e); assert(Math.abs(g.respawn - 40) < 1e-6, 'oda-vissza váltással sem rövidül')
+}
+{ // ellentámadás: tartós visszaszorításra és ellenséges zászlóra indul, a halottak visszatérnek, a front visszalendül, meccsenként véges
+  const q = new World(14), st = (t: number, f?: number) => { for (let i = 0; i < t * 30; i++) { if (f !== undefined) q.front = [f, -f]; q.step(1 / 30, new Map()) } }; for (const s of q.soldiers) { s.human = true; s.alive = false; s.respawn = 55 }
+  st(C.surge.hold - 1, -500); assert(!q.surging(0) && q.held[0] > 30); for (const s of q.soldiers) s.respawn = 55; st(1.5, -500); assert(q.surging(0) && !q.surging(1) && q.surges[0] === C.surge.count - 1 && q.events.some(e => e.t === 'surge' && e.team === 0))
+  assert(q.soldiers.every(s => (s.team === 0 ? s.respawn < 5 : s.respawn > 50))); assert(q.wait(0, 'inf') === C.respawnInf && q.wait(1, 'inf') === C.surge.foe); st(50); assert(q.front[0] > 200, 'visszalendül ' + q.front[0]); st(30); assert(!q.surging(0)); st(40); assert(Math.abs(q.front[0]) < 30, 'utána kiegyenlítődik')
+  const f = q.flags.find(f => f.home === 1)!, s = q.soldiers.find(s => s.team === 0 && s.role === 'inf')!, use = () => { s.alive = true; s.hp = 1e9; s.useFlag = -1; s.use = 0; Object.assign(s.pos, f.pos); q.front = [100, -100]; q.att = 0; for (let i = 0; i < (C.flagTime + 0.5) * 30; i++) { q.front = [100, -100]; q.step(1 / 30, new Map([[s.id, { ...emptyCmd(), use: true }]])) } }
+  use(); assert(f.up && q.surging(1) && q.surges[1] === C.surge.count - 1, 'zászlóra ellentámadás'); q.front = [600, -600]; assert.equal(q.need(f), C.flagTime, 'közben gyors a leszedés'); q.surge[1] = -999; assert.equal(q.need(f), C.flagDown)
+  q.surges[1] = 0; f.up = false; s.alive = true; use(); assert(f.up && !q.surging(1), 'elfogyott')
 }
 console.log('rendben')

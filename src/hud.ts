@@ -67,7 +67,11 @@ export class Hud {
     else if (e.t === 'lost' && e.drone.owner === me) this.say(e.why === 'battery' ? 'Lemerült a drón' : 'Megszakadt a jel', 2.5)
     else if (e.t === 'border') { if (e.who === me) this.say('Drónkezelőként itt le kell szállnod: vége a hátországnak', 2.5) }
     else if (e.t === 'boom' && me.mode === 'foot' && me.role === 'op' && me.alive) { /* a drónvesztést az üzenet a cd-ből mutatja */ }
-    else if (e.t === 'attack') {
+    else if (e.t === 'surge') {
+      const own = e.team === me.team, n = this.w.surges[e.team]
+      this.line(`${TEAM[e.team].name}: ellentámadás!`, TEAM[e.team].css)
+      this.say(own ? `Ellentámadás! Gyors utánpótlás, a front a javunkra lendül${n ? ` (még ${n} maradt)` : ' (ez volt az utolsó)'}` : 'Az ellenség ellentámadásba lendült: tartsátok a zászlókat!', 6)
+    } else if (e.t === 'attack') {
       const mine = e.team === me.team
       this.say(e.breach ? (mine ? 'Betörtünk az ellenség hátországába!' : 'Betörtek a hátországunkba!') : mine ? 'A front az ellenség felé tolódott: kitűzhetitek a zászlókat' : 'Visszaszorítanak minket: lassabban éledünk újra', 4)
     } else if (e.t === 'flag') {
@@ -229,7 +233,9 @@ export class Hud {
     if (over && !this.over) this.say('Hosszabbítás: a harmadik zászlóig megy a meccs', 6)
     this.late = w.late; this.over = over
     const fr = Math.round(w.front[me.team] / 10) * 10, lag = Math.round(fr < 0 ? w.wait(me.team, me.nextRole) : w.wait((1 - me.team) as Team, 'inf')), at = Math.abs(fr) < 20 ? 'Kiegyenlített front' : fr > 0 ? `Front és éledés: +${fr} m · ellenséges utánpótlás ${lag} mp` : `Front: −${-fr} m · újraéledésed ${lag} mp`
-    if ($('att').textContent !== at) $('att').textContent = at; $('att').style.color = Math.abs(fr) < 20 ? '' : TEAM[fr > 0 ? me.team : 1 - me.team].css
+    const sg: number = w.surging(me.team) ? me.team : w.surging((1 - me.team) as Team) ? 1 - me.team : -1, soon = sg < 0 && w.held[me.team] > 0 && w.ready(me.team) ? ` · ellentámadás ${Math.max(1, Math.ceil(C.surge.hold - w.held[me.team]))} mp múlva` : ''
+    const txt = sg < 0 ? at + soon : `${sg === me.team ? 'Ellentámadásunk' : 'Ellenséges ellentámadás'}: ${Math.ceil(w.surge[sg as Team] - w.time)} mp · front ${fr > 0 ? '+' : fr < 0 ? '−' : ''}${Math.abs(fr)} m`
+    if ($('att').textContent !== txt) $('att').textContent = txt; $('att').style.color = sg >= 0 ? TEAM[sg].css : Math.abs(fr) < 20 ? '' : TEAM[fr > 0 ? me.team : 1 - me.team].css
     if (wet !== this.wet) { if (wet) this.say(wet === 'eső' ? 'Eleredt az eső: a drónok rosszabbul látnak' : 'Leszállt a köd: a drónok rosszabbul látnak', 4); else this.say(this.wet === 'eső' ? 'Elállt az eső' : 'Felszállt a köd', 3); this.wet = wet }
     if (ph !== this.phase) { this.phase = ph; if (ph === 4) this.say('Beesteledett: nehezebb észrevenni, a hőkamera is gyenge', 4); if (ph === 0) this.say('Megvirradt', 3) }
     for (const [id, n] of [['sA', sc[me.team]], ['sB', sc[1 - me.team]]] as const) [...$(id).children].forEach((e, i) => e.classList.toggle('on', i < n))

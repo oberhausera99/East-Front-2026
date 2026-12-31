@@ -67,6 +67,7 @@ export class Sound {
     if (e.t === 'shot' && e.who.weapon === 2) { const a = this.at(e.from, ear, yaw, 26); this.burst(a.v * 0.42, a.pan, 4200 / (1 + a.d / 100), 0.09, 'lowpass', Math.min(0.6, a.d / 340)) }
     else if (e.t === 'shot') { const a = this.at(e.from, ear, yaw, 38); this.burst(a.v * 0.5, a.pan, 2600 / (1 + a.d / 120), 0.13 + Math.min(0.2, a.d / 900), 'lowpass', Math.min(0.6, a.d / 340)) }
     else if (e.t === 'boom') { const a = this.at(e.pos, ear, yaw, e.armed ? 70 : 12); this.burst(a.v * (e.armed ? 1.3 : 0.4), a.pan, e.armed ? 900 : 2200, e.armed ? 1.5 : 0.25, 'lowpass', Math.min(1, a.d / 340)) }
+    else if (e.t === 'surge') for (const [i, f] of (me && e.team === me.team ? [392, 523, 659, 784] : [392, 370, 349, 294]).entries()) this.beep(f, 0.24, 0.15, i * 0.15)
     else if (e.t === 'land' && e.drone.owner === me) this.beep(520, 0.12)
     else if (e.t === 'hit' && e.by === me) this.beep(e.victim ? 900 : 1300, 0.05)
     else if (e.t === 'kill' && e.killer === me) { this.beep(660, 0.1); this.beep(990, 0.16, 0.14, 0.09) }

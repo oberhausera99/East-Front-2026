@@ -9,6 +9,7 @@ const { chromium } = require('playwright'), path = require('path'), assert = req
     const e = w.soldiers.filter(q => q.team === 1 && q.role === 'inf').slice(0, 2), n = g.me.pos; [[60, 50], [-170, 160]].forEach(([x, z], i) => { Object.assign(e[i].pos, { x: n.x + x, z: n.z + z }); e[i].alive = true; e[i].brain.think = () => ({ mx: 0, mz: 0, up: 0, yaw: 1.5, pitch: .3, stance: 0, fire: true }) }) })
   await p.waitForTimeout(1200); await shot('f-shots')
   await press('KeyM'); await p.waitForTimeout(300); await shot('f-map'); await press('KeyM')
+  await p.evaluate(() => { const w = halalzona.world; w.held[0] = 1e3; w.front[0] = -500; w.front[1] = 500 }); await p.waitForFunction(() => halalzona.world.surging(0) && /Ellentámadásunk/.test(document.querySelector('#att').textContent), null, { timeout: 20000 }); await shot('f-surge'); await p.evaluate(() => { const w = halalzona.world; w.surge[0] = -999; w.surges[0] = 0; w.front[0] = w.front[1] = 0 })
   await press('KeyT', 60); await p.waitForTimeout(200); const ask = await p.textContent('#alert'); assert(await p.evaluate(() => halalzona.me.alive)); await press('KeyT', 60); await p.waitForTimeout(200)
   assert(await p.evaluate(() => !halalzona.me.alive)); const dead = await p.textContent('#dT')
   assert(await p.evaluate(() => halalzona.me.respawn > 15), 'kezelőként lassú az újraéledés'); await p.evaluate(() => { halalzona.me.respawn = 1 })

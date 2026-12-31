@@ -75,6 +75,7 @@ export type Ev =
   | { t: 'border'; who: Soldier }
   | { t: 'bike'; bike: Bike; who: Soldier | null; what: 'on' | 'off' | 'fall' | 'boom' }
   | { t: 'attack'; team: Team; breach: boolean }
+  | { t: 'surge'; team: Team }
   | { t: 'end' }
 
 const NAMES = ['Róka', 'Holló', 'Borz', 'Hiúz', 'Vidra', 'Farkas', 'Kánya', 'Sün', 'Bagoly', 'Szarvas', 'Medve', 'Nyest', 'Gém', 'Ölyv', 'Vércse', 'Hód', 'Kígyó', 'Darázs', 'Bölény', 'Menyét',
@@ -109,6 +110,8 @@ export class World {
   front: [number, number] = [0, 0]
   /** A front eddigi állásának összege (méter · mp): pozitív, ha a 0. csapat tolta többet előre. */
   pushed = 0
+  /** Eddig tart a csapat ellentámadása; mióta van visszaszorítva. */
+  surge: [number, number] = [-999, -999]; held = [0, 0]; surges: [number, number] = [C.surge.count, C.surge.count]
   winner: Team | -1 | null = null
   skill: [number, number] = [1, 1]
   rand: () => number
@@ -190,10 +193,29 @@ export class World {
   /** Hány élő gyalogos jutott `d` méternél mélyebbre az ellenség oldalán. */
   deep(t: Team, d = 0) { let n = 0; for (const s of this.soldiers) if (s.alive && s.team === t && s.role === 'inf' && -s.pos.z * side(t) > d) n++; return n }
   /** Újraéledési idő: minél közelebb van a front a saját hátországhoz, annál hosszabb. */
-  wait(t: Team, r: Role) { return lerp(r === 'op' ? C.respawnOp : C.respawnInf, C.respawnMax, clamp(-this.front[t] / C.frontMax, 0, 1)) }
+  wait(t: Team, r: Role) {
+    if (this.surging(t)) return r === 'op' ? C.respawnOp / 2 : C.respawnInf
+    const w = this.slow(t, r); return this.surging((1 - t) as Team) ? Math.max(w, C.surge.foe) : w
+  }
+  surging(t: Team) { return this.time < this.surge[t] }
+  /** Indulhat-e most ellentámadása: van még neki, letelt a szünet, és épp senkié sem tart. */
+  ready(t: Team) { return this.surges[t] > 0 && this.time <= C.matchTime && this.time >= this.surge[t] + C.surge.cool && !this.surging((1 - t) as Team) }
+  /** Ellentámadás indul: a halottak azonnal visszatérnek, a front visszalendül. */
+  private rally(t: Team) {
+    if (!this.ready(t)) return
+    this.surges[t]--; this.surge[t] = this.time + C.surge.time; this.held[t] = 0
+    for (const s of this.soldiers) if (s.team === t && !s.alive) s.respawn = Math.min(s.respawn, 1 + this.rand() * 3)
+    this.events.push({ t: 'surge', team: t })
+  }
+  private slow(t: Team, r: Role) { return lerp(r === 'op' ? C.respawnOp : C.respawnInf, C.respawnMax, clamp(-this.front[t] / C.frontMax, 0, 1)) }
   /** A frontot a beszivárgók számának különbsége tolja, lassan. */
   private moveFront(dt: number) {
-    const goal = clamp((this.deep(0) - this.deep(1)) * C.frontStep, -C.frontMax, C.frontMax)
+    for (const t of [0, 1] as Team[]) {
+      this.held[t] = this.front[t] < -C.surge.front && !this.surging((1 - t) as Team) ? this.held[t] + dt : 0
+      if (this.held[t] > C.surge.hold) this.rally(t)
+    }
+    const kick = this.surging(0) ? C.surge.kick : this.surging(1) ? -C.surge.kick : 0
+    const goal = clamp((this.deep(0) - this.deep(1)) * C.frontStep + kick, -C.frontMax, C.frontMax)
     this.front[0] += (goal - this.front[0]) * Math.min(1, dt * C.frontRate); this.front[1] = -this.front[0]; this.pushed += this.front[0] * dt
     for (const t of [0, 1]) this.radio[t] = Math.max(0, this.front[t], this.radio[t] - C.radioFade * dt)
     // a határ körül nem ugrál: megszerezni plant, elveszíteni a fele alatt lehet
@@ -517,11 +539,12 @@ export class World {
     if (s.use >= this.need(f)) {
       f.up = !f.up; f.progress = 0; f.by = -1; s.use = 0; s.useFlag = -1; s.flags++
       this.events.push({ t: 'flag', flag: f, who: s })
+      if (f.up) this.rally(f.home)
     }
   }
   /** Saját területen mindig levehető az ellenség zászlaja; kitűzni csak az tud, akinek a javára tolódott a front. */
   /** Ennyi idő a kitűzés, illetve a leszedés; ez utóbbi annál tovább tart, minél jobban vissza van szorítva a védő. */
-  need(f: Flag) { return f.up ? lerp(C.flagTime, C.flagDown, clamp(-this.front[f.home] / C.frontMax, 0, 1)) : C.flagTime }
+  need(f: Flag) { return f.up && !this.surging(f.home) ? lerp(C.flagTime, C.flagDown, clamp(-this.front[f.home] / C.frontMax, 0, 1)) : C.flagTime }
   canUse(s: Soldier, f: Flag) { return f.home === s.team ? f.up && !this.late : !f.up && this.att === s.team }
 
   private leaveDrone(s: Soldier) {
