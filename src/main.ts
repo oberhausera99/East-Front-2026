@@ -123,12 +123,35 @@ $('dead').addEventListener('pointerdown', e => { e.stopPropagation(); const r = 
 // ---- fő ciklus ----
 let last = performance.now(), slow = 0, scoreShown = false, tableHtml = ''
 const cmds = new Map<number, Cmd>()
+/** A szimuláció eseményeinek továbbadása a képnek, a hangnak és a kijelzőnek. */
+function handle(loud: boolean) {
+  const ear = view.cam.position, yaw = view.cam.rotation.y
+  for (const e of world.events) {
+    view.event(e, me)
+    if (me) { if (loud) sound.event(e, me, ear, yaw); hud.event(e) }
+    if (e.t === 'shot' && e.who === me) { const k = C.recoil[me.stance] * WEAPONS[me.weapon].recoil * (input.cmd().ads ? 0.75 : 1); input.pitch += k; input.yaw += (Math.random() - 0.5) * k * 1.5 }
+  }
+  world.events.length = 0
+}
+/** Háttérben (kis méretben, másik lapon) nincs képkocka: a meccs időzítőről megy tovább. A címsorban látszik, mikor lehet éledni. */
+let ready = false
+setInterval(() => {
+  const now = performance.now(), gap = (now - last) / 1000
+  if (state === 'play' && me && !input.touch && (input.away || document.hidden) && gap > 0.4) {
+    last = now; cmds.set(me.id, input.cmd())
+    for (let t = Math.min(gap, 65); t > 0; t -= 1 / 30) { world.step(1 / 30, cmds); handle(gap < 1.5) }
+  }
+  const dead = state === 'play' && me && !me.alive && input.away, can = !!dead && me!.respawn <= 0
+  if (can && !ready) sound.beep(880, 0.25, 0.16)
+  ready = can
+  const t = dead ? `${can ? 'Éledhetsz!' : `${Math.ceil(me!.respawn)} mp`} · Halálzóna` : 'Halálzóna'; if (document.title !== t) document.title = t
+}, 250)
 function frame(now: number) {
   requestAnimationFrame(frame)
   const raw = Math.max(0, now - last) / 1000, dt = Math.min(0.05, raw); last = now
   if (state === 'menu' || state === 'play') {
     // ha lassú a gép: előbb a felbontás csökken, automatikus módban utána a grafikai fokozat is
-    if (document.visibilityState === 'visible' && raw < 0.5) { slow = raw > 0.024 ? slow + (raw > 0.1 ? 10 : raw > 0.05 ? 4 : 1) : Math.max(0, slow - 1)
+    if (document.visibilityState === 'visible' && !input.away && raw < 0.5) { slow = raw > 0.024 ? slow + (raw > 0.1 ? 10 : raw > 0.05 ? 4 : 1) : Math.max(0, slow - 1)
       if (slow > 70) { slow = 0; if (choice < 0 && quality > 0 && ratio <= top() * 0.85) setQuality((quality - 1) as Quality); else if (ratio > 0.65) { ratio = Math.max(0.65, ratio * 0.82); resize() } } }
     if (state === 'menu') menuT += dt
     if (me) {
@@ -146,17 +169,13 @@ function frame(now: number) {
       } else rideYaw = null
       const c = input.cmd()
       cmds.set(me.id, c)
-      if (!me.alive && me.respawn <= 0) { world.spawn(me); input.yaw = me.yaw; input.pitch = 0; input.stance = 0; input.weapon = 3; hud.say(me.role === 'inf' ? (world.att === 1 - me.team ? 'Betörők a térfelünkön: verd vissza őket!' : 'Indulj a front felé, és szivárogj át!') : (me.camp ? 'Előretolt helyen vagy, fedezék nélkül. ' : '') + 'Nyomd meg az F gombot a drón indításához', 3) }
+      if (!me.alive && me.respawn <= 0 && !input.away) { // másik ablakban nem éled fel védtelenül: megvárja, amíg visszatér
+        world.spawn(me); input.yaw = me.yaw; input.pitch = 0; input.stance = 0; input.weapon = 3; hud.say(me.role === 'inf' ? (world.att === 1 - me.team ? 'Betörők a térfelünkön: verd vissza őket!' : 'Indulj a front felé, és szivárogj át!') : (me.camp ? 'Előretolt helyen vagy, fedezék nélkül. ' : '') + 'Nyomd meg az F gombot a drón indításához', 3) }
     }
     if (world.winner !== null && state === 'menu') { view.dispose(); world = new World(newSeed()); view = new View(world, quality); resize() }
     world.step(dt, cmds)
     const ear = view.cam.position, yaw = view.cam.rotation.y
-    for (const e of world.events) {
-      view.event(e, me)
-      if (me) { sound.event(e, me, ear, yaw); hud.event(e) }
-      if (e.t === 'shot' && e.who === me) { const k = C.recoil[me.stance] * WEAPONS[me.weapon].recoil * (input.cmd().ads ? 0.75 : 1); input.pitch += k; input.yaw += (Math.random() - 0.5) * k * 1.5 }
-    }
-    world.events.length = 0
+    handle(true)
     view.update(dt, me, !!me && !!cmds.get(me.id)?.ads && (me.weapon === 2 || me.weapon === 3), menuT)
     if (me) {
       sound.update(world, me, ear, yaw); hud.update(dt, view.cam, view.tps)

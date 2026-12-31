@@ -18,5 +18,8 @@ const { _electron } = require('playwright'), path = require('path'), out = proce
     const f = w.soldiers.filter(q => q !== me && q.team === me.team), e = w.soldiers.find(q => q.team !== me.team && q.role === 'inf'); put(f[4], 3, 9, 0); put(f[5], -3, 12, 1); put(f[6], 7, 45, 0); put(e, 0, 7, 0); g.e = e })
   await p.waitForTimeout(1500); await p.evaluate(() => { const g = halalzona, e = g.e.pos, m = g.me.pos; g.input.yaw = Math.atan2(m.x - e.x, m.z - e.z); g.input.pitch = Math.atan2(e.y + 1.2 - m.y - 1.65, Math.hypot(e.x - m.x, e.z - m.z)) }); await p.waitForTimeout(500)
   await p.screenshot({ path: path.join(out, 'e-names.png') })
+  // kis méretben is megy tovább a meccs, szünet nélkül
+  const win = f => app.evaluate(({ BrowserWindow }, f) => { const w = BrowserWindow.getAllWindows()[0]; w[f](); return [w.isMinimized(), w.isFocused()] }, f), time = () => p.evaluate(() => halalzona.world.time)
+  await p.evaluate(() => dispatchEvent(new Event('blur'))); console.log('kis méret', await win('minimize')); await p.waitForTimeout(700); const t0 = await time(); await p.waitForTimeout(4000); const gone = await time() - t0, paused = await p.evaluate(() => !document.querySelector('#modal').hidden); await win('restore'); console.log({ gone, paused }); if (paused || gone < 1) throw new Error('háttérben megállt')
   console.log({ locked: await p.evaluate(() => halalzona.input.locked), stand, crouch, held, released, alive, errs }); await app.close()
 })().catch(e => { console.error(e); process.exit(1) })

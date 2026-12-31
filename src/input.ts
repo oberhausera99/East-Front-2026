@@ -7,6 +7,8 @@ export class Input {
   keys = new Set<string>(); yaw = 0; pitch = 0
   fire = false; ads = false; stance: 0 | 1 | 2 = 0
   weapon: Slot = 3; private prev: Slot = 2
+  /** Másik ablakban van a játékos: a játék megy tovább, csak nem irányít. */
+  away = false
   locked = false; free = false; touch = false; active = false
   ctrl = false; sens = 1; flying = false
   onKey: (code: string) => void = () => {}
@@ -23,7 +25,8 @@ export class Input {
       this.keys.add(e.code)
     })
     addEventListener('keyup', e => this.keys.delete(e.code))
-    addEventListener('blur', () => { this.clear(); if (this.active) this.onLost() })
+    addEventListener('blur', () => { this.clear(); if (this.touch) { if (this.active) this.onLost() } else this.away = true })
+    addEventListener('focus', () => { if (this.away && this.active && !this.locked) void this.grab(); this.away = false })
     addEventListener('mousemove', e => { if (this.active && (this.locked || this.free)) this.turn(e.movementX, e.movementY, 0.0021) })
     addEventListener('mousedown', e => { if (!this.active || !(this.locked || this.free)) return; if (this.free) void this.grab(); if (e.button === 0) this.fire = true; if (e.button === 2) this.ads = true })
     addEventListener('mouseup', e => { if (e.button === 0) this.fire = false; if (e.button === 2) this.ads = false })
@@ -31,7 +34,8 @@ export class Input {
     addEventListener('contextmenu', e => e.preventDefault())
     document.addEventListener('pointerlockchange', () => {
       const was = this.locked; this.locked = document.pointerLockElement === this.el
-      if (was && !this.locked && this.active) this.onLost()
+      // Esc-re szünet; ablakváltáskor viszont nem (a két esemény sorrendje változó, ezért vár egy kicsit)
+      if (was && !this.locked) setTimeout(() => { if (this.active && !this.locked && !this.away && document.hasFocus()) this.onLost() }, 150)
     })
   }
   clear() { this.keys.clear(); this.held.clear(); this.fire = this.ads = false }
