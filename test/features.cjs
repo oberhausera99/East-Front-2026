@@ -19,5 +19,8 @@ const { chromium } = require('playwright'), path = require('path'), assert = req
   await p.evaluate(() => { const g = halalzona, d = g.me.drone, q = g.world.soldiers.find(q => q.team === 1 && q.role === 'inf'); q.hp = 1e6; q.alive = true; q.shield = 0; Object.assign(q.pos, { x: d.pos.x + 5, z: d.pos.z + 16 }); q.brain.think = () => ({ mx: 0, mz: 1, up: 0, yaw: 1.5, pitch: 0, stance: 0 }) })
   await p.waitForTimeout(1000); await shot('f-landed'); const al = await p.textContent('#alert')
   await press('KeyP'); await p.waitForTimeout(300); await shot('f-pause'); await p.click('#mRole'); await p.waitForTimeout(600); const back = await p.evaluate(() => ({ alive: halalzona.me.alive, next: halalzona.me.nextRole }))
+  // csapatváltás: halottan egy B, élve kettő, szünetből gomb
+  await shot('f-dead'); await press('KeyB', 60); await p.waitForFunction(() => halalzona.me.team === 1, null, { timeout: 20000 }); await p.evaluate(() => { halalzona.me.respawn = 0 }); await p.waitForFunction(() => halalzona.me.alive && halalzona.me.pos.z > 0, null, { timeout: 40000 }); await p.waitForTimeout(1200); await shot('f-team')
+  await press('KeyB', 60); assert.equal(await p.evaluate(() => halalzona.me.team), 1); await press('KeyP'); await p.waitForTimeout(300); await shot('f-pause'); await p.click('#mTeam'); await p.waitForFunction(() => halalzona.me.team === 0 && !halalzona.me.alive, null, { timeout: 20000 }); await p.waitForTimeout(800); assert.match(await p.textContent('#dT'), /Csapatváltás/)
   console.log({ ask, dead, al, back, errs }); assert.equal(errs.length, 0); assert(!back.alive && back.next === 'inf'); console.log('rendben'); await b.close()
 })().catch(e => { console.error(e); process.exit(1) })

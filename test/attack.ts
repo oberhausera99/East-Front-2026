@@ -32,4 +32,10 @@ import { C, side } from '../src/config.ts'
   }
   b1.alive = b2.alive = false; run(60); assert(w.att === -1 && Math.abs(w.front[0]) < 5, 'a front visszaáll'); console.log('front rendben: 1 / 2 beszivárgó', f1.toFixed(0), '/', f2.toFixed(0), 'm, újraéledés', slow.toFixed(0), 'mp')
 }
+{ // csapatváltás: 16-16 marad, a név és az eredmények átjönnek, a régi katonát bot viszi tovább
+  const q = new World(9), a = q.join(0, 'inf'), n = (t: number) => q.soldiers.filter(s => s.team === t).length, ops = (t: number) => q.soldiers.filter(s => s.team === t && s.nextRole === 'op').length, o = [ops(0), ops(1)]; a.kills = 7
+  const pos = { ...a.pos }, b = q.switchTeam(a); assert(b !== a && b.team === 1 && b.human && !a.human && b.name === 'Te' && a.name !== 'Te' && b.kills === 7 && a.kills === 0 && b.nextRole === 'inf')
+  assert(a.alive && a.pos.x === pos.x && !b.alive && b.respawn === q.wait(1, 'inf') && n(0) === 16 && n(1) === 16 && ops(0) === o[0] && ops(1) === o[1]); for (let i = 0; i < 300; i++) q.step(1 / 30, new Map()); assert(a.speed > 0 || Math.hypot(a.pos.x - pos.x, a.pos.z - pos.z) > 1 || !a.alive, 'a bot viszi tovább'); assert(!b.alive && b.respawn < 0)
+  q.spawn(b); assert(b.alive && b.pos.z > 0, 'az új oldalon éled'); q.switchRole(b, 'op'); const c = q.switchTeam(b); assert(c.team === 0 && c.nextRole === 'op' && c.human && q.soldiers.filter(s => s.human).length === 1)
+}
 console.log('rendben')

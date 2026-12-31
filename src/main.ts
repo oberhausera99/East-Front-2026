@@ -64,7 +64,7 @@ for (const id of ['team', 'role', 'diff'] as const) $(id).addEventListener('clic
 })
 $('keys').innerHTML = [['', 'Gyalogos'], ['WASD, egér', 'mozgás, nézelődés'], ['1 2 3 4, görgő', 'kés, pisztoly, géppuska, kézigránát'], ['Q', 'előző tárgy'], ['Bal / jobb gomb', 'lövés, szúrás / célzás'], ['Jobb gomb gránáttal', 'tartva kibiztosítja és egyre messzebbre céloz, elengedve eldobja'], ['Shift', 'futás'], [desktop ? 'Ctrl nyomva' : 'C', 'guggolás, kisebb visszarúgással'], ['X', 'hasalás, a legkisebb visszarúgással'], ['Szóköz', 'ugrás, felállás'], ['E nyomva', 'zászló kitűzése vagy levétele'], ['E járműnél', 'beszállás (a kocsinál a volánhoz, az anyósülésre vagy a platóra, ahol épp állsz), kiszállás, menet közben leugrás'], ['Járművön', 'W gáz, S fék és tolatás, A és D kormány; a motor utasa és a platón ülők lőhetnek'], ['F járművön', 'drónkezelőként utasként is indíthatsz drónt'], ['V járművön', 'külső vagy belső nézet'], ['R', 'tárazás'],
   ['', 'Drónkezelő'], ['F', 'drón indítása, kilépés gyalogos módba'], ['W, egér', 'repülés arra, amerre nézel'], [desktop ? 'Szóköz / Ctrl' : 'Szóköz / C', 'emelkedés / süllyedés'], ['Shift', 'turbó, jobban meríti az akkut'], ['Bal gomb', 'robbantás'], [desktop ? 'Ctrl nyomva' : 'C nyomva', 'a talaj közelében óvatos leszállás'], ['E', 'hőkamera ki és be, jobban meríti az akkut'],
-  ['', 'Általános'], ['T kétszer', 'szerepváltás menet közben'], ['M / Tab', 'térkép / eredmények'], ['N', 'hang ki és be'], ['Esc', 'szünet'], ...(desktop ? [['F11', 'teljes képernyő']] : [])].map(([a, b]) => (a ? `<b>${a}</b><span>${b}</span>` : `<h3>${b}</h3>`)).join('')
+  ['', 'Általános'], ['T kétszer', 'szerepváltás menet közben'], ['B', 'csapatváltás, kétszer megnyomva'], ['M / Tab', 'térkép / eredmények'], ['N', 'hang ki és be'], ['Esc', 'szünet'], ...(desktop ? [['F11', 'teljes képernyő']] : [])].map(([a, b]) => (a ? `<b>${a}</b><span>${b}</span>` : `<h3>${b}</h3>`)).join('')
 if (matchMedia('(pointer: coarse)').matches) { input.setupTouch($('touch')); document.body.classList.add('touch') }
 
 $('go').addEventListener('click', () => {
@@ -85,14 +85,16 @@ function play() {
   if (!input.touch) setTimeout(() => { if (state === 'play' && !input.locked) input.free = true }, 600)
 }
 function modal(title: string, text: string, go: string) {
-  $('mT').textContent = title; $('mS').textContent = text; $('mGo').textContent = go; $('mRole').hidden = true; $('mB').innerHTML = hud.table(); $('modal').hidden = false; $('touch').hidden = true; toggleMap(false); input.release()
+  $('mT').textContent = title; $('mS').textContent = text; $('mGo').textContent = go; $('mRole').hidden = $('mTeam').hidden = true; $('mB').innerHTML = hud.table(); $('modal').hidden = false; $('touch').hidden = true; toggleMap(false); input.release()
 }
-function pause() { if (state !== 'play') return; state = 'pause'; sound.pause(true); modal('Szünet', 'A csata megállt.', 'Folytatás'); $('mRole').hidden = false; $('mRole').textContent = `Váltás: ${ROLE[me!.role === 'inf' ? 'op' : 'inf']}` }
+function pause() { if (state !== 'play') return; state = 'pause'; sound.pause(true); modal('Szünet', 'A csata megállt.', 'Folytatás'); $('mRole').hidden = $('mTeam').hidden = false; $('mTeam').textContent = `Átállás: ${TEAM[1 - me!.team].name}`; $('mRole').textContent = `Váltás: ${ROLE[me!.role === 'inf' ? 'op' : 'inf']}` }
 function toMenu() { me = null; state = 'menu'; sound.pause(false); $('modal').hidden = true; $('hud').hidden = true; $('feed').hidden = true; $('menu').hidden = false; hud.clear() }
 function toggleMap(v: boolean) { mapOpen = v; $('map').hidden = !v }
 $('mGo').addEventListener('click', () => { if (state === 'pause') { void input.grab(); play() } else { toMenu(); $('go').click() } })
 $('mQuit').addEventListener('click', toMenu)
-let asked = -1e9, askedRole: Role = 'inf'
+let asked = -1e9, askedRole: Role | 'team' = 'inf'
+function swapTeam() { if (!me || world.winner !== null) return; me = world.switchTeam(me); hud.side(me); input.yaw = me.yaw; input.pitch = 0; input.stance = 0; rideYaw = null; wasFlying = false }
+$('mTeam').addEventListener('click', () => { if (me && state === 'pause') { swapTeam(); $('mGo').click() } })
 const ROLE = { inf: 'Gyalogos', op: 'Drónkezelő' }
 $('mRole').addEventListener('click', () => { if (me && state === 'pause') { const to: Role = me.role === 'inf' ? 'op' : 'inf'; if (me.alive) world.switchRole(me, to); else world.setRole(me, to); $('mGo').click() } })
 input.onLost = pause
@@ -101,6 +103,11 @@ input.onKey = c => {
   if (c === 'KeyM') toggleMap(!mapOpen)
   if (c === 'KeyN') sound.mute()
   if (me && !me.alive && (c === 'Digit1' || c === 'Digit2')) world.setRole(me, c === 'Digit1' ? 'inf' : 'op')
+  if (me && c === 'KeyB' && state === 'play') {
+    if (!me.alive) swapTeam()
+    else if (performance.now() - asked < 3000 && askedRole === 'team') { asked = -1e9; swapTeam() }
+    else { asked = performance.now(); askedRole = 'team'; hud.say(`Átállsz a másik csapatba (${TEAM[1 - me.team].name})? Nyomd meg még egyszer a B-t`, 3) }
+  }
   if (me && c === 'KeyT') {
     const role: Role = (me.alive ? me.role : me.nextRole) === 'inf' ? 'op' : 'inf'
     if (!me.alive) world.setRole(me, role)
@@ -111,7 +118,7 @@ input.onKey = c => {
   }
 }
 $('map').addEventListener('pointerdown', () => toggleMap(false))
-$('dead').addEventListener('pointerdown', e => { e.stopPropagation(); const r = (e.target as HTMLElement).closest<HTMLElement>('button')?.dataset.r; if (r && me && !me.alive) world.setRole(me, r as Role) })
+$('dead').addEventListener('pointerdown', e => { e.stopPropagation(); const r = (e.target as HTMLElement).closest<HTMLElement>('button')?.dataset.r; if (r && me && !me.alive) { if (r === 'team') swapTeam(); else world.setRole(me, r as Role) } })
 
 // ---- fő ciklus ----
 let last = performance.now(), slow = 0, scoreShown = false, tableHtml = ''

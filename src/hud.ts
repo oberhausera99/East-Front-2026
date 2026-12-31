@@ -30,6 +30,8 @@ export class Hud {
     for (const [id, t] of [['sA', me.team], ['sB', 1 - me.team]] as const) { $(id).style.color = TEAM[t].css; $(id).innerHTML = '<i></i>'.repeat(C.flags); $(id).title = TEAM[t].name }
     this.say(me.role === 'inf' ? 'Juss át a halálzónán, és tűzd ki a zászlókat!' : 'Nyomd meg az F gombot a drón indításához', 6)
   }
+  /** Csapatváltás után az új oldal szemszögéből mutat mindent. */
+  side(me: Soldier) { this.bind(this.w, me); this.killer = 'Csapatváltás'; this.say(`Mostantól a ${TEAM[me.team].name.toLowerCase()} csapatban vagy`, 4) }
   private wet = ''
   say(t: string, s = 3) { this.msg = t; this.msgT = s }
   /** Ki, mivel, kit: a nevek csapatszínnel. */
@@ -265,7 +267,7 @@ export class Hud {
     $('use').hidden = !f && !mk; $('useB').parentElement!.hidden = !f; $('use').classList.toggle('ride', !!me.bike)
     if (mk) $('useT').textContent = me.bike ? `${Math.round(Math.abs(mk.speed) * 3.6)} km/h · ${mk.driver === me ? me.role === 'op' && w.base(me.team) - mk.pos.z * side(me.team) > -6 ? 'Drónkezelőként eddig mehetsz' : 'W A S D: vezetés' : mk.driver ? `${mk.driver.name} vezet` : 'nincs sofőr'} · E: ${Math.abs(mk.speed) < 4 ? 'leszállás' : 'leugrás'} · V: ${view3 ? 'belső' : 'külső'} nézet` : `E: ${mk.truck ? { driver: 'beszállás a volánhoz', rider: 'beszállás az anyósülésre', bed: 'felmászás a platóra' }[w.bikes.which(mk, me)] : mk.driver ? `felülsz ${mk.driver.name} mögé` : 'motorra szállás'}`
     if (f) { $('useT').textContent = me.useFlag >= 0 ? (f.up ? 'Zászló levétele…' : 'Zászló kitűzése…') : `Tartsd nyomva az E gombot: ${f.up ? 'zászló levétele' : 'zászló kitűzése'}`; $('useB').style.width = (me.use / w.need(f)) * 100 + '%' }
-    $('dead').hidden = me.alive
+    $('dead').hidden = me.alive; $('dC').textContent = `Átállás: ${TEAM[1 - me.team].name}`
     if (!me.alive) {
       $('dT').textContent = this.killer || 'Elestél'; $('dS').textContent = `Újraéledés ${Math.max(0, Math.ceil(me.respawn))} mp múlva. Válassz szerepet:`
       document.querySelectorAll<HTMLElement>('#dead button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.r === me.nextRole)))

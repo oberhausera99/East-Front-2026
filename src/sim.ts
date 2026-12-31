@@ -162,6 +162,19 @@ export class World {
     wait(s, role)
   }
 
+  /** Csapatváltás: az ember helyet cserél a másik csapat egyik botjával, így marad 16-16. A régi katonáját bot viszi tovább, ő az új csapatban éled. */
+  switchTeam(s: Soldier): Soldier {
+    const role = s.alive ? s.role : s.nextRole, l = this.soldiers.filter(q => q.team !== s.team && !q.human && q.nextRole === role)
+    const q = l.find(q => !q.alive) ?? l.reduce((a, b) => (Math.abs(b.pos.z - side(b.team) * C.zone) < Math.abs(a.pos.z - side(a.team) * C.zone) ? b : a)) // lehetőleg épp halottat, különben a hátországához legközelebbit
+    this.bikes.leave(q, 'dead')
+    if (q.drone) this.plummet(q.drone)
+    q.alive = false; q.hp = 0; q.mode = 'foot'; q.useFlag = -1; q.use = 0; q.respawn = this.wait(q.team, role)
+    this.defenders.delete(q.id)
+    for (const k of ['human', 'name', 'kills', 'deaths', 'flags', 'droneKills'] as const) { const v = s[k]; (s[k] as unknown) = q[k]; (q[k] as unknown) = v }
+    s.brain.reset(); q.brain.reset()
+    return q
+  }
+
   /** Azonnali szerepváltás: a katona kiesik, és kis idő múlva az új szerepben éled újra. */
   switchRole(s: Soldier, role: Role) {
     this.setRole(s, role)
