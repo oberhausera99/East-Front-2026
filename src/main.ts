@@ -16,6 +16,7 @@ import { View } from './view.ts'
 import { Hud, $ } from './hud.ts'
 import { Input } from './input.ts'
 import { Sound } from './audio.ts'
+import { Trial } from './trial.ts'
 import { Post, QUALITY, type Quality } from './post.ts'
 
 declare const __VERSION__: string
@@ -33,14 +34,15 @@ const hud = new Hud(), input = new Input(gl), sound = new Sound()
 hud.onMotion = () => sound.beep(1180, 0.07, 0.1)
 
 let world = new World(newSeed()), view = new View(world, quality), me: Soldier | null = null
-let state: 'menu' | 'play' | 'pause' | 'end' = 'menu', menuT = 0
+let state: 'menu' | 'play' | 'pause' | 'end' | 'trial' = 'menu', menuT = 0
 const pick = { team: 0 as Team, role: 'inf' as Role, diff: 1 }
+let trial: Trial | null = null
 let viewKey = false, rideYaw: number | null = null, wasFlying = false, footLook = { yaw: 0, pitch: 0 }, mapOpen = false
 
 function newSeed() { return Math.floor(Math.random() * 1e6) }
 function resize() {
   renderer.setPixelRatio(ratio); renderer.setSize(innerWidth, innerHeight, false)
-  view.cam.aspect = innerWidth / innerHeight; view.cam.updateProjectionMatrix(); view.fx.mat.uniforms.h.value = innerHeight * ratio; post.resize(Math.floor(innerWidth * ratio), Math.floor(innerHeight * ratio), quality); hud.resize(innerWidth, innerHeight)
+  view.cam.aspect = innerWidth / innerHeight; view.cam.updateProjectionMatrix(); view.fx.mat.uniforms.h.value = innerHeight * ratio; post.resize(Math.floor(innerWidth * ratio), Math.floor(innerHeight * ratio), quality); hud.resize(innerWidth, innerHeight); trial?.resize(innerWidth, innerHeight, ratio)
 }
 addEventListener('resize', resize)
 
@@ -51,7 +53,7 @@ $('ver').textContent = `Verzió: ${__VERSION__}`
 $('quit').hidden = !desktop
 $('quit').addEventListener('click', () => window.close())
 
-function setQuality(q: Quality) { quality = q; ratio = top(); view.setQuality(q); resize() }
+function setQuality(q: Quality) { quality = q; ratio = top(); view.setQuality(q); trial?.setQuality(q); resize() }
 for (const b of $('gfx').querySelectorAll('button')) b.setAttribute('aria-pressed', String(Number(b.dataset.v) === choice))
 $('gfx').addEventListener('click', e => { const b = (e.target as HTMLElement).closest('button'); if (!b) return; for (const q of $('gfx').querySelectorAll('button')) q.setAttribute('aria-pressed', String(q === b)); choice = Number(b.dataset.v); store.set(b.dataset.v!); slow = 0; setQuality(choice < 0 ? 2 : (choice as Quality)) })
 
@@ -79,6 +81,21 @@ $('go').addEventListener('click', () => {
     resize(); $('load').hidden = true; $('hud').hidden = false; play()
   }, 60)
 })
+// ---- próbajelenet ----
+$('try').addEventListener('click', () => {
+  void input.grab(); $('load').hidden = false; $('menu').hidden = true
+  setTimeout(async () => {
+    try { trial = await Trial.load(renderer, quality) } catch (e) { console.error(e); $('load').hidden = true; $('menu').hidden = false; input.release(); return }
+    state = 'trial'; input.clear(); input.active = true; input.stance = 0; input.yaw = -0.12; input.pitch = -0.03; input.flying = false; input.sens = 1; slow = 0; resize()
+    $('load').hidden = true; $('tip').hidden = false; $('touch').hidden = !input.touch; if (!input.touch) setTimeout(() => { if (trial && !input.locked) input.free = true }, 600)
+  }, 60)
+})
+function endTrial() { trial?.dispose(); trial = null; input.release(); $('tip').hidden = $('touch').hidden = true; state = 'menu'; $('menu').hidden = false; resize() }
+let fps = 60, tipT = 0
+function stepTrial(t: Trial, dt: number, raw: number) {
+  const c = input.cmd(); t.update(dt, c); t.render(renderer, post, c.ads); fps += (1 / Math.max(raw, 0.001) - fps) * 0.05
+  if ((tipT -= raw) < 0) { tipT = 0.5; $('tip').textContent = `${t.drone ? 'W és egér: repülés, Szóköz / ' + (desktop ? 'Ctrl' : 'C') + ': fel, le, F: vissza gyalogosnak' : 'WASD, Shift, ' + (desktop ? 'Ctrl' : 'C') + ': guggolás, X: hasalás, F: drón'}, Esc: főmenü · ${Math.round(fps)} kép/mp` }
+}
 function play() {
   state = 'play'; input.active = true; $('modal').hidden = true; $('touch').hidden = !input.touch; sound.pause(false)
   // Ha a kurzor zárolása közben megszakadt, szünettel kezdünk.
@@ -97,8 +114,9 @@ function swapTeam() { if (!me || world.winner !== null) return; me = world.switc
 $('mTeam').addEventListener('click', () => { if (me && state === 'pause') { swapTeam(); $('mGo').click() } })
 const ROLE = { inf: 'Gyalogos', op: 'Drónkezelő' }
 $('mRole').addEventListener('click', () => { if (me && state === 'pause') { const to: Role = me.role === 'inf' ? 'op' : 'inf'; if (me.alive) world.switchRole(me, to); else world.setRole(me, to); $('mGo').click() } })
-input.onLost = pause
+input.onLost = () => (trial ? endTrial() : pause())
 input.onKey = c => {
+  if (trial) { if (c === 'Escape' || c === 'KeyP') endTrial(); if (c === 'KeyF') { const on = trial.toggle(); input.flying = on; tipT = 0; input.stance = 0 } return }
   if (c === 'Escape' || c === 'KeyP') { if (mapOpen) toggleMap(false); else pause() }
   if (c === 'KeyM') toggleMap(!mapOpen)
   if (c === 'KeyN') sound.mute()
@@ -149,10 +167,11 @@ setInterval(() => {
 function frame(now: number) {
   requestAnimationFrame(frame)
   const raw = Math.max(0, now - last) / 1000, dt = Math.min(0.05, raw); last = now
-  if (state === 'menu' || state === 'play') {
+  if (state === 'menu' || state === 'play' || state === 'trial') {
     // ha lassú a gép: előbb a felbontás csökken, automatikus módban utána a grafikai fokozat is
     if (document.visibilityState === 'visible' && !input.away && raw < 0.5) { slow = raw > 0.024 ? slow + (raw > 0.1 ? 10 : raw > 0.05 ? 4 : 1) : Math.max(0, slow - 1)
       if (slow > 70) { slow = 0; if (choice < 0 && quality > 0 && ratio <= top() * 0.85) setQuality((quality - 1) as Quality); else if (ratio > 0.65) { ratio = Math.max(0.65, ratio * 0.82); resize() } } }
+    if (trial) { stepTrial(trial, dt, raw); return }
     if (state === 'menu') menuT += dt
     if (me) {
       const flying = me.mode === 'drone' && me.alive
@@ -193,4 +212,4 @@ function frame(now: number) {
   }
 }
 resize(); requestAnimationFrame(frame)
-Object.assign(window, { halalzona: { get world() { return world }, get me() { return me }, get view() { return view }, input, setQuality, get quality() { return quality }, renderer, post } })
+Object.assign(window, { halalzona: { get world() { return world }, get me() { return me }, get view() { return view }, get trial() { return trial }, input, setQuality, get quality() { return quality }, renderer, post } })

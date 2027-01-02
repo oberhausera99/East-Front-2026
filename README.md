@@ -48,3 +48,9 @@ npm run update
 A megváltozott `update/` mappát a `main` ágra kell feltölteni. Új teljes csomag csak akkor kell, ha a `desktop/main.cjs` vagy az Electron változik.
 
 Ellenőrzések: `node test/drone.ts` (a drón szabályai), `node test/attack.ts` (a front és az éledési hely mozgása), `node test/weapons.ts` (a fegyverek szabályai), `node test/bikes.ts` és `node test/bikes.cjs <mappa>` (motorok és földutak), `node test/away.cjs <mappa>` (ablakváltás), `node test/weather.ts` és `node test/weather.cjs <mappa>` (eső és köd), `node test/destroy.ts` (a rombolás szabályai), `node test/destroy.cjs <mappa>` (a rombolás képei), `node test/items.cjs <mappa>` (tárgyak a képernyőn), `xvfb-run -a node test/updater.cjs <program>` (a frissítő).
+
+## Próbajelenet
+
+A főmenü **Próbajelenet** gombja egy külön pályarészt nyit meg az élethűbb látvánnyal: derékig érő fű, fasor, földút, kráterek és romos ház, gyalogosként és FPV drónról nézve. A meccsekre nincs hatással. A kódja: `src/trial.ts`, a tesztje: `test/trial.cjs`.
+
+A talaj, a falak, a kéreg, a cserép és a levelek képei a [Poly Haven](https://polyhaven.com) fotózott, CC0 licencű (szabadon felhasználható) textúráiból készültek: brown_mud_dry, brown_mud_03, withered_grass, forest_leaves_03, damaged_plaster, red_brick_plaster_patch_02, bark_brown_02, clay_roof_tiles_02, weathered_planks, shrub_01, shrub_02, jacaranda_tree. Összeállításuk: `src/tex/pack.py`.

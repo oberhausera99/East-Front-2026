@@ -1,5 +1,5 @@
 // Asztali ablak a játékhoz. Indításkor megnézi, van-e újabb játékfájl a repó update/ mappájában,
-// és ha igen, letölti (kb. 1 MB). Net nélkül a legutóbb letöltött vagy a csomagolt változat indul.
+// és ha igen, letölti (kb. 5 MB). Net nélkül a legutóbb letöltött vagy a csomagolt változat indul.
 const { app, BrowserWindow, Menu, net } = require('electron'), path = require('path'), fs = require('fs'), crypto = require('crypto')
 
 const SHELL = 1 // növeld, ha a játékfájl új képességet vár az ablaktól

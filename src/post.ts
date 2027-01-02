@@ -35,6 +35,8 @@ export class Post {
     c+=texture2D(b,u).rgb*.55;c=tone(c*ex);
     float l=dot(c,vec3(.3,.59,.11));c=mix(vec3(l),c,1.-hot*0.);c*=mix(vec3(.965,.99,1.03),vec3(1.03,1.,.965),smoothstep(.1,.8,l));
     vec2 v=u-.5;c*=1.-dot(v,v)*.42;gl_FragColor=vec4(c,1.);\n#include <colorspace_fragment>\n}`)
+  /** Ide kerül a kész kép (null: a képernyőre). */
+  target: THREE.WebGLRenderTarget | null = null
   constructor() { this.tri.frustumCulled = false; this.sc.add(this.tri) }
   resize(w: number, h: number, q: Quality) {
     this.rt?.dispose(); this.rt?.depthTexture?.dispose(); if (this.rt) { this.ao.dispose(); this.b1.dispose(); this.b2.dispose() }
@@ -46,13 +48,13 @@ export class Post {
     this.mOut.uniforms.useAO.value = QUALITY[q].ao ? 1 : 0
   }
   render(r: THREE.WebGLRenderer, scene: THREE.Scene, cam: THREE.PerspectiveCamera, hot: boolean) {
-    if (!this.rt) { r.setRenderTarget(null); r.render(scene, cam); return }
+    if (!this.rt) { r.setRenderTarget(this.target); r.render(scene, cam); return }
     const go = (m: THREE.ShaderMaterial, to: THREE.WebGLRenderTarget | null) => { this.tri.material = m; r.setRenderTarget(to); r.render(this.sc, this.cam) }
     r.setRenderTarget(this.rt); r.render(scene, cam)
     const O = this.mOut.uniforms, L = this.mBlur.uniforms; O.hot.value = hot ? 1 : 0; O.ex.value = r.toneMappingExposure
     if (O.useAO.value) { const A = this.mAO.uniforms; A.d.value = this.rt.depthTexture; A.iP.value.copy(cam.projectionMatrixInverse); A.P.value.set(cam.projectionMatrix.elements[0], cam.projectionMatrix.elements[5]); go(this.mAO, this.ao) }
     this.mBright.uniforms.t.value = this.rt.texture; go(this.mBright, this.b1)
     for (const k of [1, 2.2]) { L.t.value = this.b1.texture; L.px.value.set(k / this.b1.width, 0); go(this.mBlur, this.b2); L.t.value = this.b2.texture; L.px.value.set(0, k / this.b1.height); go(this.mBlur, this.b1) }
-    O.t.value = this.rt.texture; O.ao.value = this.ao.texture; O.b.value = this.b1.texture; go(this.mOut, null)
+    O.t.value = this.rt.texture; O.ao.value = this.ao.texture; O.b.value = this.b1.texture; go(this.mOut, this.target)
   }
 }
